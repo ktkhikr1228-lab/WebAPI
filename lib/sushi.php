@@ -65,14 +65,14 @@ function sushi_make(array $hand): array
 
     // 由来：主役の言葉で Wikipedia を検索し、説明文の最初の1文だけ使う
     $w = plate_receive('wiki', $main);
-    $sushi['calls'][] = sushi_call('Wikipedia', $w);
+    $sushi['calls'][] = call_record('Wikipedia', $w);
     if ($w['ok']) {
         $sushi['origin'] = ['title' => $w['neta']['title'], 'text' => first_sentence($w['neta']['text'])];
     }
 
     // 一曲：同じ言葉で iTunes を検索する
     $m = plate_receive('music', $main);
-    $sushi['calls'][] = sushi_call('iTunes', $m);
+    $sushi['calls'][] = call_record('iTunes', $m);
     if ($m['ok']) {
         $sushi['song'] = ['title' => $m['neta']['title'], 'artist' => $m['word'], 'image' => $m['neta']['image']];
     }
@@ -101,12 +101,6 @@ function sushi_image(array $hand): ?string
         if ($p['image']) return $p['image'];
     }
     return null;
-}
-
-// 呼んだ API の結果を、画面と伝票に出す形にする
-function sushi_call(string $api, array $r): array
-{
-    return ['api' => $api, 'ok' => $r['ok'], 'status' => $r['status'], 'ms' => $r['ms'], 'cached' => $r['cached'] ?? false, 'error' => $r['error']];
 }
 
 // 説明文の最初の1文（「。」まで）。由来は短いほうがもっともらしい

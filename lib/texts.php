@@ -30,6 +30,27 @@ const TEXTS = [
     'sushi_song'        => 'この一貫に合う一曲',
     'sushi_song_none'   => '合う曲が見つかりませんでした',
 
+    // お会計（伝票）
+    'checkout'          => 'お会計',
+    'receipt_title'     => 'お会計伝票',
+    'receipt_no'        => '伝票番号 {no}',
+    'receipt_chain'     => 'ご来店経路',
+    'receipt_sushi'     => '創作寿司（{n}枚合体）',
+    'receipt_jika'      => '時価',
+    'receipt_service'   => 'サービス',
+    'receipt_broken'    => '破損',
+    'receipt_cached'    => '作り置き',
+    'receipt_sub_MyMemory'  => '└ 翻訳',
+    'receipt_sub_Wikipedia' => '└ 由来調べ',
+    'receipt_sub_iTunes'    => '└ 一曲選び',
+    'receipt_nocode_timeout' => '応答なし',
+    'receipt_nocode_network' => '通信不可',
+    'receipt_broken_sum'=> '破損したお皿 {n}枚（{codes}）',
+    'receipt_calls'     => 'お呼びしたAPI {n}回 ／ お待たせした時間 {ms}ms',
+    'receipt_total'     => '合計',
+    'receipt_thanks'    => '毎度ありがとうございます。またのお越しをお待ちしております',
+    'receipt_back'      => '1階へ戻る',
+
     // 皿の種類（色分けのためだけ）
     'kind_akami'     => '赤身',
     'kind_nankotsu'  => '軟骨',

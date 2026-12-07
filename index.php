@@ -3,6 +3,7 @@ require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/lib/texts.php';
 require_once __DIR__ . '/lib/plates.php';
 require_once __DIR__ . '/lib/sushi.php';
+require_once __DIR__ . '/lib/receipt.php';
 
 session_start();
 
@@ -21,6 +22,7 @@ if (empty($_SESSION['lane']) || ($_SESSION['lane_v'] ?? 0) !== LANE_VERSION) {
 }
 $_SESSION['eaten'] ??= [];
 $_SESSION['hand']  ??= [];   // 手元の皿（最大 HAND_MAX 枚）
+$_SESSION['log']   ??= [];   // 伝票用の記録（lib/receipt.php）
 // 筋肉回転寿司だったころのセッションの名残を消す
 unset($_SESSION['bulk'], $_SESSION['skill'], $_SESSION['peak'], $_SESSION['bonus']);
 
@@ -29,7 +31,7 @@ if (empty($_SESSION['shop'])) {
     [$_SESSION['shop'], $_SESSION['shop_chain']] = shop_open('');
 }
 
-// ---- POST：支店を変える・皿を取る・皿投入口 ----
+// ---- POST：支店を変える・皿を取る・皿投入口・お会計 ----
 // 処理したらすぐ GET にリダイレクトする（PRGパターン）。
 // こうすると再読み込みしても同じ皿をもう一度取ってしまわない。
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -44,6 +46,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($_SESSION['hand']) {
             $_SESSION['last'] = sushi_make($_SESSION['hand']);
             $_SESSION['hand'] = [];
+            log_sushi($_SESSION['last']);
+        }
+    } elseif ($action === 'checkout') {
+        // お会計：記録から伝票を作り、その回の記録を空にする（支店と天気はそのまま）
+        if ($_SESSION['log']) {
+            $_SESSION['receipt'] = receipt_build($_SESSION['log'], $_SESSION['shop'], $_SESSION['shop_chain'] ?? []);
+            $_SESSION['log'] = $_SESSION['eaten'] = $_SESSION['hand'] = [];
+            unset($_SESSION['last']);
+            header('Location: ?receipt=1', true, 303);
+            exit;
         }
     } elseif (isset(PLATES[$id])) {
         if (count($_SESSION['hand']) >= HAND_MAX) {
@@ -58,6 +70,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             unset($r['data']); // 生データは大きいのでセッションには入れない
             $_SESSION['last'] = ['type' => 'plate', 'id' => $id] + $r;
             $_SESSION['eaten'][] = ['id' => $id, 'ok' => $r['ok']];
+            log_plate($id, $r);
             // 取れた皿だけ手元に積む（割れた皿は積まない）
             if ($r['ok']) $_SESSION['hand'][] = hand_item($id, $r);
         }
@@ -70,6 +83,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // 「支店を変える」を押したときだけ入口を出す
 if (isset($_GET['change'])) {
     require __DIR__ . '/views/entrance.php';
+    exit;
+}
+// お会計のあとだけ伝票を出す（伝票がなければお店に戻す）
+if (isset($_GET['receipt'])) {
+    if (empty($_SESSION['receipt'])) {
+        header('Location: ./', true, 303);
+        exit;
+    }
+    $receipt = $_SESSION['receipt'];
+    require __DIR__ . '/views/receipt.php';
     exit;
 }
 
@@ -229,6 +252,13 @@ $offset = -fmod(microtime(true), $lap);
 
   <p class="counter__count"><?= h(t('eaten_count', ['n' => count($eaten)])) ?></p>
 </main>
+
+<?php // お会計。記録が1つもなければ押せない ?>
+<form method="post" class="checkout">
+  <button type="submit" name="action" value="checkout" class="checkout__button" <?= $_SESSION['log'] ? '' : 'disabled' ?>>
+    <?= h(t('checkout')) ?>
+  </button>
+</form>
 
 <footer class="footer">
   <a href="https://open-meteo.com/" target="_blank" rel="noopener"><?= h(t('credit_weather')) ?></a><br>

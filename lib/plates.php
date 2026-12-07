@@ -16,14 +16,23 @@ require_once __DIR__ . '/shop.php';
 // word: 皿投入口の合体で、名前に使う言葉を出せる皿
 // sink: 言葉を受け取って検索できる皿（創作寿司の「由来」を調べるのに使う）
 const PLATES = [
-    'meal'    => ['kind' => 'akami',     'name' => '世界の料理',     'icon' => '🍖', 'lang' => 'en', 'word' => true],
-    'wiki'    => ['kind' => 'nankotsu',  'name' => '百科事典軟骨',   'icon' => '📖', 'word' => true, 'sink' => true],
-    'kanji'   => ['kind' => 'nankotsu',  'name' => '漢字の軟骨',     'icon' => '✍️', 'word' => true],
-    'weather' => ['kind' => 'shirumono', 'name' => '本日の天気汁',   'icon' => '🍲', 'word' => true],
-    'poke'    => ['kind' => 'neta',      'name' => 'モンスター軍艦', 'icon' => '👾', 'word' => true],
-    'music'   => ['kind' => 'neta',      'name' => '流行歌の手巻き', 'icon' => '🎵', 'word' => true, 'sink' => true],
-    'cat'     => ['kind' => 'neta',      'name' => '猫の手巻き',     'icon' => '🐈'],
-    'wakeari' => ['kind' => 'wakeari',   'name' => '訳あり皿',       'icon' => '⚠️'],
+    'meal'    => ['kind' => 'akami',     'name' => '世界の料理',     'icon' => '🍖', 'api' => 'TheMealDB',     'lang' => 'en', 'word' => true],
+    'wiki'    => ['kind' => 'nankotsu',  'name' => '百科事典軟骨',   'icon' => '📖', 'api' => 'Wikipedia',     'word' => true, 'sink' => true],
+    'kanji'   => ['kind' => 'nankotsu',  'name' => '漢字の軟骨',     'icon' => '✍️', 'api' => 'kanjiapi.dev',  'word' => true],
+    'weather' => ['kind' => 'shirumono', 'name' => '本日の天気汁',   'icon' => '🍲', 'api' => 'Open-Meteo',    'word' => true],
+    'poke'    => ['kind' => 'neta',      'name' => 'モンスター軍艦', 'icon' => '👾', 'api' => 'PokeAPI',       'word' => true],
+    'music'   => ['kind' => 'neta',      'name' => '流行歌の手巻き', 'icon' => '🎵', 'api' => 'iTunes Search', 'word' => true, 'sink' => true],
+    'cat'     => ['kind' => 'neta',      'name' => '猫の手巻き',     'icon' => '🐈', 'api' => 'cataas'],
+    'wakeari' => ['kind' => 'wakeari',   'name' => '訳あり皿',       'icon' => '⚠️', 'api' => '訳あり皿API（自作）'],
+];
+
+// 値段は皿の色（種類）で決まる。本物の回転寿司と同じく、皿のふちの色を見れば値段がわかる
+const PLATE_PRICE = [
+    'akami'     => 380,
+    'nankotsu'  => 240,
+    'shirumono' => 180,
+    'neta'      => 120,
+    'wakeari'   => 50,
 ];
 
 // $shop: 支店（汁物の天気は支店の場所で取る）
@@ -167,6 +176,7 @@ function plate_translate(array $r): array
             default => 'bad_response',
         },
     ]);
+    $r['calls'][] = call_record('MyMemory', $t);   // 伝票に「翻訳」として載せる
     if ($t['ok']) {
         $r['neta']['title']    = html_entity_decode($t['data']['responseData']['translatedText'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $r['neta']['original'] = $original;
@@ -176,6 +186,12 @@ function plate_translate(array $r): array
         $r['neta']['translate_error'] = $t['error'];
     }
     return $r;
+}
+
+// 呼んだ API の結果を、画面と伝票に出す形にする（生データは入れない。セッションに残すため）
+function call_record(string $api, array $r): array
+{
+    return ['api' => $api, 'ok' => $r['ok'], 'status' => $r['status'], 'ms' => $r['ms'], 'cached' => $r['cached'] ?? false, 'error' => $r['error']];
 }
 
 // 割れた皿に出す http.cat の番号（通信できず status=0 のときは近い番号で代用）

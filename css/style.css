@@ -404,6 +404,64 @@ body.weather--fog::before { background: rgba(200, 200, 200, .06); backdrop-filte
 .entrance__skip { font-size: .82rem; color: var(--ink-dim); }
 .entrance__privacy { font-size: .72rem; color: var(--ink-dim); margin-top: 14px; }
 
+/* ===== お会計 ===== */
+/* カウンターの下の小さな札。目立たせすぎない */
+.checkout { text-align: center; margin: -8px 0 22px; }
+.checkout__button {
+  font: inherit; font-size: .95rem; letter-spacing: .4em; padding: 10px 28px 10px 34px; cursor: pointer;
+  background: transparent; color: var(--shiraki); border: 1px solid var(--gold); border-radius: 2px;
+}
+.checkout__button:hover:not(:disabled) { background: rgba(184, 154, 90, .12); }
+.checkout__button:disabled { opacity: .35; cursor: default; }
+
+/* 伝票：細長い紙。上から刷り出てくる */
+.receipt-page { display: grid; justify-items: center; padding: 32px 16px; }
+.receipt {
+  width: min(400px, 100%);
+  padding: 26px 22px 30px;
+  background: #fbf9f4;
+  color: var(--ink);
+  box-shadow: 0 16px 32px rgba(0, 0, 0, .5);
+  /* 下の端をギザギザに切った紙 */
+  -webkit-mask: linear-gradient(#000, #000) top / 100% calc(100% - 8px) no-repeat,
+                conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 16px 8px repeat-x;
+          mask: linear-gradient(#000, #000) top / 100% calc(100% - 8px) no-repeat,
+                conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 16px 8px repeat-x;
+  animation: print 1.2s steps(12) both;
+}
+@keyframes print { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+.receipt__head { text-align: center; border-bottom: 1px dashed var(--ink-dim); padding-bottom: 12px; }
+.receipt__head h1 { margin: 0; font-size: 1.2rem; letter-spacing: .3em; }
+.receipt__head p { margin: 4px 0 0; font-size: .85rem; }
+.receipt__meta { font: .72rem monospace; color: var(--ink-dim); }
+.receipt__chain { padding: 10px 0; border-bottom: 1px dashed var(--ink-dim); font-size: .75rem; }
+.receipt__chain h2 { margin: 0 0 2px; font-size: .7rem; font-weight: normal; color: var(--akami); letter-spacing: .2em; }
+.receipt__chain p { margin: 0; line-height: 1.6; }
+
+.receipt__rows { list-style: none; margin: 0; padding: 8px 0; border-bottom: 1px dashed var(--ink-dim); }
+.row { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; padding: 6px 0; font-size: .85rem; line-height: 1.5; }
+.row__label { word-break: break-word; }
+.row__price { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.row__api { grid-column: 1 / -1; font: .68rem monospace; color: var(--ink-dim); }
+.row__api .code { margin: 0 4px; }
+/* ついでに呼んだ API（翻訳・由来・一曲）は字下げして小さく */
+.row--sub { padding: 0 0 4px 1.2em; font-size: .75rem; color: var(--ink-dim); }
+/* 割れた皿は取り消し線 */
+.row--broken .row__label { text-decoration: line-through; color: var(--ink-dim); }
+.row--broken .row__price { color: var(--ng); }
+.row--sushi { font-weight: 600; border-top: 1px dotted var(--wood-dark); border-bottom: 1px dotted var(--wood-dark); margin: 4px 0; padding: 8px 0; }
+.row--sushi small { font-weight: normal; font-size: .7rem; color: var(--akami); }
+
+.receipt__sum { padding-top: 10px; font-size: .75rem; color: var(--ink-dim); }
+.receipt__sum p { margin: 2px 0; }
+.receipt__total {
+  display: flex; justify-content: space-between;
+  margin-top: 10px !important; padding-top: 8px; border-top: 3px double var(--ink);
+  font-size: 1.3rem; color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.receipt__thanks { margin: 18px 0 0; text-align: center; font-size: .75rem; color: var(--ink-dim); line-height: 1.7; }
+.receipt__back { margin: 24px 0 0; letter-spacing: .2em; }
+
 /* ===== 幅の狭い画面：上下に並べて、レーンは横に流す ===== */
 @media (max-width: 800px) {
   .shop { grid-template-columns: minmax(0, 1fr); }   /* 1fr だけだと、横に長い皿の帯に引っぱられて列が広がる */
@@ -428,4 +486,5 @@ body.weather--fog::before { background: rgba(200, 200, 200, .06); backdrop-filte
   body.weather--storm { animation: none; }
   .sushi__intake { display: none; }
   .nigiri, .kifuda { animation: none; opacity: 1; }
+  .receipt { animation: none; }
 }
