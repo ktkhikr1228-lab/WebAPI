@@ -104,7 +104,7 @@ function plate_fetch(string $id, array $opt = [], array $shop = DEFAULT_SHOP): a
             return $neta($r, '猫', implode(', ', $r['data']['tags'] ?? []), $r['data']['url']);
 
         case 'wakeari': // 自作API（api/wakeari.php）。外部APIと同じく HTTP 越しに呼ぶので、失敗も本物の HTTP コードになる
-            $r = api_get(SELF_BASE_URL . '/api/wakeari.php', $opt + [
+            $r = api_get(self_base_url() . '/api/wakeari.php', $opt + [
                 'check' => fn($d) => isset($d['neta']['name']) ?: 'bad_response',
             ]);
             if (!$r['ok']) return $r;

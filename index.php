@@ -32,6 +32,9 @@ if (empty($_SESSION['shop'])) {
 }
 
 // ---- POST：支店を変える・皿を取る・皿投入口・お会計 ----
+// セッションのロック：PHP はセッションを開いている間、同じお客さんのほかのリクエストを待たせる。
+// API を待つ（最大5秒×数回）あいだ開いたままだと、ほかのタブや次のクリックまで止まってしまう。
+// そこで API を呼ぶ前に session_write_close() で閉じ、結果を書くときだけ session_start() で開き直す。
 // 処理したらすぐ GET にリダイレクトする（PRGパターン）。
 // こうすると再読み込みしても同じ皿をもう一度取ってしまわない。
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -40,13 +43,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'enter') {
         // 郵便番号 → 住所 → 駅 の連鎖で支店を決める
-        [$_SESSION['shop'], $_SESSION['shop_chain']] = shop_open($_POST['zip'] ?? '');
+        session_write_close();
+        $opened = shop_open($_POST['zip'] ?? '');   // API を3回つなぐ
+        session_start();
+        [$_SESSION['shop'], $_SESSION['shop_chain']] = $opened;
     } elseif ($action === 'insert') {
         // 皿投入口：手元の皿を全部入れる（1枚からいつでも）。入れたら手元は空になる
         if ($_SESSION['hand']) {
-            $_SESSION['last'] = sushi_make($_SESSION['hand']);
-            $_SESSION['hand'] = [];
-            log_sushi($_SESSION['last']);
+            $hand = $_SESSION['hand'];
+            session_write_close();
+            $sushi = sushi_make($hand);   // 由来と一曲で API を2〜3回呼ぶ
+            session_start();
+            // 入れた皿だけ手元から外す（待っている間にほかのタブで取った皿は残す）
+            $_SESSION['hand'] = array_slice($_SESSION['hand'], count($hand));
+            $_SESSION['last'] = $sushi;
+            log_sushi($sushi);
         }
     } elseif ($action === 'checkout') {
         // お会計：記録から伝票を作り、その回の記録を空にする（支店と天気はそのまま）
@@ -62,17 +73,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // 手元がいっぱいのときは API を呼ばずに案内だけ出す
             $_SESSION['last'] = ['type' => 'full'];
         } else {
-            $r = plate_fetch($id, [], $_SESSION['shop']);
+            $shop = $_SESSION['shop'];
+            session_write_close();   // API を待つ間はセッションを閉じる（下の「セッションのロック」）
+            $r = plate_fetch($id, [], $shop);
             // 英語のネタなら MyMemory で日本語にする
             if ($r['ok'] && (PLATES[$id]['lang'] ?? '') === 'en') {
                 $r = plate_translate($r);
             }
             unset($r['data']); // 生データは大きいのでセッションには入れない
+            session_start();         // 結果を書くために開き直す（待っている間の、ほかのタブの変更も読み直される）
             $_SESSION['last'] = ['type' => 'plate', 'id' => $id] + $r;
             $_SESSION['eaten'][] = ['id' => $id, 'ok' => $r['ok']];
             log_plate($id, $r);
-            // 取れた皿だけ手元に積む（割れた皿は積まない）
-            if ($r['ok']) $_SESSION['hand'][] = hand_item($id, $r);
+            // 取れた皿だけ手元に積む（割れた皿は積まない）。待っている間にほかのタブで埋まったら積まない
+            if ($r['ok'] && count($_SESSION['hand']) < HAND_MAX) $_SESSION['hand'][] = hand_item($id, $r);
         }
     }
     header('Location: ' . strtok($_SERVER['REQUEST_URI'], '?'), true, 303);
@@ -98,12 +112,14 @@ if (isset($_GET['receipt'])) {
 
 $shop    = $_SESSION['shop'];
 $chain   = $_SESSION['shop_chain'] ?? [];
-$weather = shop_weather($shop);   // 表示のたびに取り直す（10分キャッシュ）。居続けると天気が変わることもある
 $last    = $_SESSION['last'] ?? null;
 $eaten   = $_SESSION['eaten'];
 $lane    = $_SESSION['lane'];
 $hand    = $_SESSION['hand'];
+$hasLog  = (bool)$_SESSION['log'];
 $full    = count($hand) >= HAND_MAX;
+session_write_close();             // 画面を出すだけなので、ここから先はセッションを書かない（天気の API を待つ間も止めない）
+$weather = shop_weather($shop);    // 表示のたびに取り直す（10分キャッシュ）。居続けると天気が変わることもある
 // 皿投入口ができる前のセッションの結果（type がない）は、皿を取った結果として扱う
 if ($last && !isset($last['type'])) $last['type'] = 'plate';
 
@@ -255,7 +271,7 @@ $offset = -fmod(microtime(true), $lap);
 
 <?php // お会計。記録が1つもなければ押せない ?>
 <form method="post" class="checkout">
-  <button type="submit" name="action" value="checkout" class="checkout__button" <?= $_SESSION['log'] ? '' : 'disabled' ?>>
+  <button type="submit" name="action" value="checkout" class="checkout__button" <?= $hasLog ? '' : 'disabled' ?>>
     <?= h(t('checkout')) ?>
   </button>
 </form>

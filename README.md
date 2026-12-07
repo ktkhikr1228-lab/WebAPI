@@ -14,7 +14,7 @@ PHP＋HTML＋CSS。JS は補助のみで、アニメーションは CSS で作�
 1. XAMPP（PHP 8 以上、curl 拡張）の `htdocs/muscle_sushi` に置く
 2. Apache を起動して http://localhost/muscle_sushi/ を開く
 
-`config.php` の `SELF_BASE_URL` は、置いた場所の URL に合わせる（訳あり皿 API を HTTP 越しに呼ぶため）。
+フォルダ名やポートを変えても設定はいらない（訳あり皿 API は、今動いている場所を見て自分自身 127.0.0.1 を HTTP 越しに呼ぶ）。
 
 ## ファイル
 | 場所 | 中身 |
