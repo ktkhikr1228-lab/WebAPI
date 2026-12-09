@@ -33,26 +33,28 @@ const PUG = 'https://pubchem.ncbi.nlm.nih.gov/rest/pug';
  * formula は溶けている物質の化学式。名前は自分で付けた日本語（皿の言葉にも使う）
  */
 const LIQUIDS = [
-    ['name' => '水',             'formula' => 'H2O',       'cid' => 962],
-    ['name' => 'お酢',           'formula' => 'C2H4O2',    'cid' => 176],
+    // 先頭の2段（1段4本）は「1階へ」になる組み合わせを隣どうしに置く（数分しか触らない人にもドリンクが上がるところを見せるため）
+    // お酒＋乳酸液、乳酸液＋お酢、お酢＋プロピレングリコール、水＋ブドウ糖液、ビタミンC液＋ソルビトール液（お酢＋アラニン液も）
     ['name' => 'お酒',           'formula' => 'C2H6O',     'cid' => 702],
+    ['name' => '乳酸液',         'formula' => 'C3H6O3',    'cid' => 612],
+    ['name' => 'お酢',           'formula' => 'C2H4O2',    'cid' => 176],
+    ['name' => 'プロピレングリコール', 'formula' => 'C3H8O2', 'cid' => 1030],
+    ['name' => '水',             'formula' => 'H2O',       'cid' => 962],
+    ['name' => 'ブドウ糖液',     'formula' => 'C6H12O6',   'cid' => 5793],
+    ['name' => 'ビタミンC液',    'formula' => 'C6H8O6',    'cid' => 54670067],
+    ['name' => 'ソルビトール液', 'formula' => 'C6H14O6',   'cid' => 5780],
+    ['name' => 'アラニン液',     'formula' => 'C3H7NO2',   'cid' => 5950],
     ['name' => 'グリセリン',     'formula' => 'C3H8O3',    'cid' => 753],
     ['name' => '砂糖水',         'formula' => 'C12H22O11', 'cid' => 5988],
-    ['name' => 'ブドウ糖液',     'formula' => 'C6H12O6',   'cid' => 5793],
     ['name' => 'レモン汁',       'formula' => 'C6H8O7',    'cid' => 311],
-    ['name' => '乳酸液',         'formula' => 'C3H6O3',    'cid' => 612],
     ['name' => 'りんご酸液',     'formula' => 'C4H6O5',    'cid' => 525],
-    ['name' => 'ビタミンC液',    'formula' => 'C6H8O6',    'cid' => 54670067],
     ['name' => '食塩水',         'formula' => 'NaCl',      'cid' => 5234],
     ['name' => '重曹水',         'formula' => 'CHNaO3',    'cid' => 516892],
     ['name' => 'グリシン液',     'formula' => 'C2H5NO2',   'cid' => 750],
-    ['name' => 'プロピレングリコール', 'formula' => 'C3H8O2', 'cid' => 1030],
-    ['name' => 'ソルビトール液', 'formula' => 'C6H14O6',   'cid' => 5780],
     ['name' => 'キシリトール液', 'formula' => 'C5H12O5',   'cid' => 6912],
     ['name' => 'ぶどうの酸',     'formula' => 'C4H6O6',    'cid' => 875],
     ['name' => 'うま味液',       'formula' => 'C5H9NO4',   'cid' => 33032],
     ['name' => 'エリスリトール液', 'formula' => 'C4H10O4', 'cid' => 222285],
-    ['name' => 'アラニン液',     'formula' => 'C3H7NO2',   'cid' => 5950],
 ];
 
 // GHS の危険マーク（番号 → 日本語の呼び名）。絵は CSS で作る
