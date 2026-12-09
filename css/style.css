@@ -26,6 +26,7 @@
   --shirumono: #8a4b2a;     /* 弁柄 */
   --neta: #b8902f;          /* 山吹 */
   --wakeari: #4a4a48;       /* 鉛 */
+  --drink: #5b8a86;         /* 青磁（地下から上がったドリンク） */
 
   /* HTTP コード（判子の色） */
   --ok: #4a7c59;
@@ -192,6 +193,7 @@ body.weather--fog::before { background: rgba(200, 200, 200, .06); backdrop-filte
 .plate--shirumono { --rim: var(--shirumono); }
 .plate--neta      { --rim: var(--neta); }
 .plate--wakeari   { --rim: var(--wakeari); }
+.plate--drink     { --rim: var(--drink); }
 /* 訳あり皿：ふちが破線（欠けた皿）で、少し色あせている */
 .plate.plate--wakeari { border-style: dashed; background: radial-gradient(circle, #efe9dc 52%, #ddd4c2 54%, #e9e2d3 62%, #efe9dc 72%); }
 
@@ -278,6 +280,7 @@ body.weather--fog::before { background: rgba(200, 200, 200, .06); backdrop-filte
 .dish--shirumono { --rim: var(--shirumono); }
 .dish--neta      { --rim: var(--neta); }
 .dish--wakeari   { --rim: var(--wakeari); }
+.dish--drink     { --rim: var(--drink); }
 .dish__img  { width: 100%; height: 100%; object-fit: cover; }
 .dish__icon { font-size: 4.5rem; }
 .dish__title { margin: 16px 0 6px; font-size: 1.25rem; font-weight: 600; word-break: break-word; }
@@ -405,6 +408,11 @@ body.weather--fog::before { background: rgba(200, 200, 200, .06); backdrop-filte
 .entrance__privacy { font-size: .72rem; color: var(--ink-dim); margin-top: 14px; }
 
 /* ===== お会計 ===== */
+/* 地下への階段（細い文字のリンク） */
+.stairs { text-align: center; margin: -8px 0 14px; font-size: .85rem; letter-spacing: .15em; }
+.stairs a { color: var(--dim); text-decoration: none; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
+.stairs a:hover { color: var(--gold); }
+
 /* カウンターの下の小さな札。目立たせすぎない */
 .checkout { text-align: center; margin: -8px 0 22px; }
 .checkout__button {
@@ -450,6 +458,7 @@ body.weather--fog::before { background: rgba(200, 200, 200, .06); backdrop-filte
 .row--broken .row__label { text-decoration: line-through; color: var(--ink-dim); }
 .row--broken .row__price { color: var(--ng); }
 .row--sushi { font-weight: 600; border-top: 1px dotted var(--wood-dark); border-bottom: 1px dotted var(--wood-dark); margin: 4px 0; padding: 8px 0; }
+.row--lab .row__price { font-size: .75rem; color: var(--ink-dim); }
 .row--sushi small { font-weight: normal; font-size: .7rem; color: var(--akami); }
 
 .receipt__sum { padding-top: 10px; font-size: .75rem; color: var(--ink-dim); }

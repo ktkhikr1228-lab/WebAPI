@@ -3,7 +3,7 @@ require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/lib/texts.php';
 require_once __DIR__ . '/lib/plates.php';
 require_once __DIR__ . '/lib/sushi.php';
-require_once __DIR__ . '/lib/receipt.php';
+require_once __DIR__ . '/lib/receipt.php';   // lib/lab.php も読み込む
 
 session_start();
 
@@ -23,6 +23,8 @@ if (empty($_SESSION['lane']) || ($_SESSION['lane_v'] ?? 0) !== LANE_VERSION) {
 $_SESSION['eaten'] ??= [];
 $_SESSION['hand']  ??= [];   // 手元の皿（最大 HAND_MAX 枚）
 $_SESSION['log']   ??= [];   // 伝票用の記録（lib/receipt.php）
+$_SESSION['drinks'] ??= [];  // 地下から1階に上がったドリンク（lib/lab.php）
+$_SESSION['shelf']  ??= [];  // 地下の標本棚
 // 筋肉回転寿司だったころのセッションの名残を消す
 unset($_SESSION['bulk'], $_SESSION['skill'], $_SESSION['peak'], $_SESSION['bonus']);
 
@@ -39,7 +41,8 @@ if (empty($_SESSION['shop'])) {
 // こうすると再読み込みしても同じ皿をもう一度取ってしまわない。
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
-    $id = $_POST['plate'] ?? '';
+    $id = (string)($_POST['plate'] ?? '');
+    $back = strtok($_SERVER['REQUEST_URI'], '?');   // 処理のあとに戻る場所
 
     if ($action === 'enter') {
         // 郵便番号 → 住所 → 駅 の連鎖で支店を決める
@@ -59,16 +62,57 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['last'] = $sushi;
             log_sushi($sushi);
         }
+    } elseif ($action === 'mix') {
+        // 地下：液体を2つ混ぜる。フォームから受け取るのは液体の番号だけ（式と CID はサーバー側で作る）
+        $back .= '?floor=b1';
+        $sel  = $_POST['liquid'] ?? [];
+        $pick = is_array($sel) && count($sel) === 2 ? lab_pick(...array_values($sel)) : null;
+        if ($pick === null) {
+            $_SESSION['lab_last'] = ['type' => 'pick2'];
+        } elseif (time() - ($_SESSION['lab_at'] ?? 0) < LAB_INTERVAL) {
+            $_SESSION['lab_last'] = ['type' => 'wait'];
+        } else {
+            $_SESSION['lab_at'] = time();
+            session_write_close();
+            $m = lab_mix(...$pick);   // PubChem を最大3回（作り置きがあれば0回）
+            session_start();
+            $_SESSION['lab_last'] = ['type' => 'mix'] + $m;
+            log_lab($m);
+            if ($m['ok']) {
+                $keep = ['formula' => $m['formula'], 'word' => $m['word'], 'cid' => $m['cid'], 'title' => $m['title'], 'mw' => $m['mw'], 'verdict' => $m['verdict'], 'marks' => $m['marks']];
+                // 「1階へ」はドリンクとしてレーンへ（同じ式は1杯まで）。それ以外は標本棚へ
+                $list = $m['verdict'] === 'up' ? 'drinks' : 'shelf';
+                $_SESSION[$list] = array_values(array_filter($_SESSION[$list], fn($d) => $d['formula'] !== $m['formula']));
+                $_SESSION[$list][] = $keep;
+                $max = $list === 'drinks' ? DRINKS_MAX : SHELF_MAX;
+                $_SESSION[$list] = array_slice($_SESSION[$list], -$max);
+            }
+        }
+    } elseif (preg_match('/^drink:(\d)$/', $id, $dm) && isset($_SESSION['drinks'][(int)$dm[1]])) {
+        // 地下から上がったドリンクの皿。混ぜたときに調べた内容を出すだけなので API は呼ばない（伝票には PubChem の作り置きとして載る）
+        if (count($_SESSION['hand']) >= HAND_MAX) {
+            $_SESSION['last'] = ['type' => 'full'];
+        } else {
+            $d = $_SESSION['drinks'][(int)$dm[1]];
+            $r = ['ok' => true, 'status' => 200, 'ms' => 0, 'cached' => true, 'error' => null, 'url' => '',
+                  'neta' => ['title' => $d['word'], 'image' => lab_image((int)$d['cid']),
+                             'text' => t('drink_text', ['title' => $d['title'], 'formula' => $d['formula'], 'mw' => number_format((float)$d['mw'], 2)])],
+                  'word' => $d['word']];
+            $_SESSION['last'] = ['type' => 'plate', 'id' => 'drink'] + $r;
+            $_SESSION['eaten'][] = ['id' => 'drink', 'ok' => true];
+            log_plate('drink', $r);
+            $_SESSION['hand'][] = hand_item('drink', $r);
+        }
     } elseif ($action === 'checkout') {
         // お会計：記録から伝票を作り、その回の記録を空にする（支店と天気はそのまま）
         if ($_SESSION['log']) {
             $_SESSION['receipt'] = receipt_build($_SESSION['log'], $_SESSION['shop'], $_SESSION['shop_chain'] ?? []);
-            $_SESSION['log'] = $_SESSION['eaten'] = $_SESSION['hand'] = [];
-            unset($_SESSION['last']);
+            $_SESSION['log'] = $_SESSION['eaten'] = $_SESSION['hand'] = $_SESSION['drinks'] = $_SESSION['shelf'] = [];
+            unset($_SESSION['last'], $_SESSION['lab_last']);
             header('Location: ?receipt=1', true, 303);
             exit;
         }
-    } elseif (isset(PLATES[$id])) {
+    } elseif (isset(PLATES[$id]) && $id !== 'drink') {
         if (count($_SESSION['hand']) >= HAND_MAX) {
             // 手元がいっぱいのときは API を呼ばずに案内だけ出す
             $_SESSION['last'] = ['type' => 'full'];
@@ -89,7 +133,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($r['ok'] && count($_SESSION['hand']) < HAND_MAX) $_SESSION['hand'][] = hand_item($id, $r);
         }
     }
-    header('Location: ' . strtok($_SERVER['REQUEST_URI'], '?'), true, 303);
+    header('Location: ' . $back, true, 303);
     exit;
 }
 
@@ -97,6 +141,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // 「支店を変える」を押したときだけ入口を出す
 if (isset($_GET['change'])) {
     require __DIR__ . '/views/entrance.php';
+    exit;
+}
+// B1 地下実験室（外部 API は「混ぜる」の POST のときだけ。画面を出すだけなら呼ばない）
+if (isset($_GET['floor']) && $_GET['floor'] === 'b1') {
+    $labLast = $_SESSION['lab_last'] ?? null;
+    $drinks  = $_SESSION['drinks'];
+    $shelf   = $_SESSION['shelf'];
+    session_write_close();
+    require __DIR__ . '/views/lab.php';
     exit;
 }
 // お会計のあとだけ伝票を出す（伝票がなければお店に戻す）
@@ -117,6 +170,12 @@ $eaten   = $_SESSION['eaten'];
 $lane    = $_SESSION['lane'];
 $hand    = $_SESSION['hand'];
 $hasLog  = (bool)$_SESSION['log'];
+$drinks  = $_SESSION['drinks'];
+// 地下から上がったドリンクを、レーンの決まった位置（2, 5, 8…枚目）に差し替えて出す。
+// セッションのレーンの並びは変えない（時刻同期で位置を保っているため。並びが変わると皿が飛んで見える）
+foreach (array_keys($drinks) as $j) {
+    $lane[1 + $j * 3] = 'drink:' . $j;
+}
 $full    = count($hand) >= HAND_MAX;
 session_write_close();             // 画面を出すだけなので、ここから先はセッションを書かない（天気の API を待つ間も止めない）
 $weather = shop_weather($shop);    // 表示のたびに取り直す（10分キャッシュ）。居続けると天気が変わることもある
@@ -147,12 +206,12 @@ $offset = -fmod(microtime(true), $lap);
     <div class="strip">
       <?php // 同じ並びを2回出して、半分（-50%）動いたら最初に戻す＝継ぎ目のない無限ループ ?>
       <?php foreach ([0, 1] as $copy): ?>
-        <?php foreach ($lane as $id): $p = PLATES[$id]; ?>
+        <?php foreach ($lane as $id): $dj = str_starts_with($id, 'drink:') ? (int)substr($id, 6) : null; $p = PLATES[$dj === null ? $id : 'drink']; ?>
           <button type="submit" name="plate" value="<?= h($id) ?>" class="plate plate--<?= h($p['kind']) ?>"
                   <?= $copy ? 'tabindex="-1" aria-hidden="true"' : '' ?>>
             <span class="plate__icon"><?= $p['icon'] ?></span>
             <span class="plate__kind"><?= h(t('kind_' . $p['kind'])) ?></span>
-            <span class="plate__name"><?= h($p['name']) ?></span>
+            <span class="plate__name"><?= h($dj === null ? $p['name'] : $drinks[$dj]['word']) ?></span>
           </button>
         <?php endforeach; ?>
       <?php endforeach; ?>
@@ -269,6 +328,8 @@ $offset = -fmod(microtime(true), $lap);
   <p class="counter__count"><?= h(t('eaten_count', ['n' => count($eaten)])) ?></p>
 </main>
 
+<p class="stairs"><a href="?floor=b1"><?= h(t('stairs')) ?></a></p>
+
 <?php // お会計。記録が1つもなければ押せない ?>
 <form method="post" class="checkout">
   <button type="submit" name="action" value="checkout" class="checkout__button" <?= $hasLog ? '' : 'disabled' ?>>
@@ -279,7 +340,8 @@ $offset = -fmod(microtime(true), $lap);
 <footer class="footer">
   <a href="https://open-meteo.com/" target="_blank" rel="noopener"><?= h(t('credit_weather')) ?></a><br>
   <a href="https://geoapi.heartrails.com/" target="_blank" rel="noopener"><?= h(t('credit_heartrails')) ?></a><br>
-  <a href="https://performance-partners.apple.com/search-api" target="_blank" rel="noopener"><?= h(t('credit_itunes')) ?></a>
+  <a href="https://performance-partners.apple.com/search-api" target="_blank" rel="noopener"><?= h(t('credit_itunes')) ?></a><br>
+  <a href="https://pubchem.ncbi.nlm.nih.gov/" target="_blank" rel="noopener"><?= h(t('credit_pubchem')) ?></a>
 </footer>
 
 </div><!-- /.side -->

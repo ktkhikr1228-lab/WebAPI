@@ -21,6 +21,8 @@
  *                 （REST Countries のように「200 なのに中身がエラー」を割るため）
  *   'json'     => false にするとデコードせず文字列で返す
  *   'simulate' => 'not_found' 等を渡すと通信せずにその失敗を返す（演出の確認用）
+ *   'https_only' => true なら https 以外へは接続もリダイレクトもしない（地下の PubChem で使う）
+ *   'max_bytes'  => 応答がこの大きさを超えたら受け取らない（Content-Length がある応答だけに効く）
  */
 
 require_once __DIR__ . '/../config.php';
@@ -54,6 +56,13 @@ function api_get(string $url, array $opt = []): array
         CURLOPT_TIMEOUT        => $opt['timeout'] ?? API_TIMEOUT,
         CURLOPT_USERAGENT      => API_USER_AGENT,
     ]);
+    if (!empty($opt['https_only'])) {
+        curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTPS);
+    }
+    if (!empty($opt['max_bytes'])) {
+        curl_setopt($ch, CURLOPT_MAXFILESIZE, (int)$opt['max_bytes']);
+    }
     $body  = curl_exec($ch);
     $errno = curl_errno($ch);
     $result['status'] = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);

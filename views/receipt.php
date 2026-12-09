@@ -30,7 +30,12 @@ $yen = fn(int $n) => '¥' . number_format($n);
 
   <ol class="receipt__rows">
     <?php foreach ($receipt['rows'] as $r): ?>
-      <?php if ($r['kind'] === 'sushi'): ?>
+      <?php if ($r['kind'] === 'lab'): ?>
+        <li class="row row--lab">
+          <span class="row__label"><?= h(t('receipt_lab')) ?><br><?= h($r['label']) ?></span>
+          <span class="row__price"><?= h(t('lab_short_' . $r['verdict'])) ?></span>
+        </li>
+      <?php elseif ($r['kind'] === 'sushi'): ?>
         <li class="row row--sushi">
           <span class="row__label"><?= h(t('receipt_sushi', ['n' => $r['n']])) ?><br><?= h($r['label']) ?></span>
           <span class="row__price"><small><?= h(t('receipt_jika')) ?></small> <?= h($yen($r['price'])) ?></span>

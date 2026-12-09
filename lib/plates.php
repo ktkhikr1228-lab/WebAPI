@@ -24,6 +24,8 @@ const PLATES = [
     'music'   => ['kind' => 'neta',      'name' => '流行歌の手巻き', 'icon' => '🎵', 'api' => 'iTunes Search', 'word' => true, 'sink' => true],
     'cat'     => ['kind' => 'neta',      'name' => '猫の手巻き',     'icon' => '🐈', 'api' => 'cataas'],
     'wakeari' => ['kind' => 'wakeari',   'name' => '訳あり皿',       'icon' => '⚠️', 'api' => '訳あり皿API（自作）'],
+    // 地下で「1階へ」と判定された液体だけがレーンに混ざる（lane_build には入れない。画面を出すときに差し替える）
+    'drink'   => ['kind' => 'drink',     'name' => '創作ドリンク（架空）', 'icon' => '🧪', 'api' => 'PubChem', 'word' => true],
 ];
 
 // 値段は皿の色（種類）で決まる。本物の回転寿司と同じく、皿のふちの色を見れば値段がわかる
@@ -33,6 +35,7 @@ const PLATE_PRICE = [
     'shirumono' => 180,
     'neta'      => 120,
     'wakeari'   => 50,
+    'drink'     => 0,     // ドリンクは時価（lib/receipt.php の price_jika）
 ];
 
 // $shop: 支店（汁物の天気は支店の場所で取る）
@@ -151,7 +154,7 @@ function plate_receive(string $id, string $word, array $opt = [], bool $pick = f
 // レーンの並びを作る。全種類が均等に出るように、混ぜた一覧をつなげて LANE_PLATES 枚に切る
 function lane_build(): array
 {
-    $ids = array_keys(PLATES);
+    $ids = array_values(array_diff(array_keys(PLATES), ['drink']));   // ドリンクは地下から上がったときだけ
     $lane = [];
     while (count($lane) < LANE_PLATES) {
         shuffle($ids);

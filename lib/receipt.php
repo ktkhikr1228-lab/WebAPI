@@ -14,6 +14,7 @@
  */
 
 require_once __DIR__ . '/plates.php';
+require_once __DIR__ . '/lab.php';
 
 const RECEIPT_LOG_MAX = 60;   // セッションが大きくなりすぎないように、記録はこの行数まで
 
@@ -46,6 +47,13 @@ function log_push(array $row): void
 function receipt_code(array $c): string
 {
     return $c['status'] ? 'HTTP ' . $c['status'] : t('receipt_nocode_' . $c['error']);
+}
+
+// 地下で混ぜた結果を記録する（$m は lab_mix() の結果）
+function log_lab(array $m): void
+{
+    $label = LIQUIDS[$m['a']]['name'] . '＋' . LIQUIDS[$m['b']]['name'] . ($m['ok'] ? ' → ' . $m['title'] : '');
+    log_push(['type' => 'lab', 'label' => $label, 'verdict' => $m['ok'] ? $m['verdict'] : 'broken', 'subs' => $m['calls']]);
 }
 
 // 時価：名前から 300〜1,990円 を決める（10円単位）。ハッシュなので同じ名前なら同じ値段
@@ -84,7 +92,7 @@ function receipt_build(array $log, array $shop, array $chain): array
             $p = PLATES[$row['id']] ?? null;
             if (!$p) continue;   // 皿の種類を減らす前の記録
             if ($row['call']['ok']) {
-                $price = PLATE_PRICE[$p['kind']];
+                $price = $p['kind'] === 'drink' ? price_jika($row['title']) : PLATE_PRICE[$p['kind']];
                 $line($row['call'], $p['name'] . '（' . $row['title'] . '）', $price, 'main');
                 $total += $price;
             } else {
@@ -95,8 +103,11 @@ function receipt_build(array $log, array $shop, array $chain): array
             $price = price_jika($row['name']);
             $rows[] = ['kind' => 'sushi', 'label' => $row['name'], 'n' => $row['n'], 'price' => $price];
             $total += $price;
+        } elseif ($row['type'] === 'lab') {
+            // 地下で混ぜた記録。お代はいただかない。上がった／保管した を書く
+            $rows[] = ['kind' => 'lab', 'label' => $row['label'], 'verdict' => $row['verdict'], 'price' => 0];
         }
-        foreach ($row['subs'] as $c) {
+        foreach ($row['subs'] ?? [] as $c) {
             $line($c, t('receipt_sub_' . $c['api']), 0, 'sub');
         }
     }
