@@ -76,6 +76,7 @@ $marks = function (array $codes): string {
 
       <?php if (!$m['ok']): ?>
         <p class="chalk__verdict chalk__verdict--broken"><?= h(t('lab_broken')) ?>（<?= h(t('break_' . $m['error'])) ?>）</p>
+        <p class="chalk__down"><a href="?floor=404&amp;from=b1"><?= h(t('down_404')) ?></a></p>
       <?php else: ?>
         <h3 class="chalk__match"><small><?= h(t('lab_match')) ?></small><?= h($m['title']) ?></h3>
         <p class="chalk__note"><?= h(t('lab_match_note')) ?>　<?= h(t('lab_notice')) ?></p>

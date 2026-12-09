@@ -97,6 +97,24 @@ const TEXTS = [
     'lab_drinks_empty' => 'まだございません',
     'drink_text'       => '地下で照合した物質：{title}（{formula}・分子量 {mw}）。創作ドリンク（架空）です。実在の物質は口にしないでください',
 
+    // B404 存在しない階（外部 API なし。文言は丁寧なまま、誰もいないのに案内だけが続く）
+    'down_404'         => '下の階へ（B404）',
+    'b404_title'       => 'B404',
+    'b404_lead'        => 'お探しのネタは、この階にもございません',
+    'b404_plates'      => '1階で割れたお皿が {n} 枚、こちらへ流れ着いております',
+    'b404_plates_none' => 'レーンには、何も流れておりません',
+    'b404_counter'     => '大将',
+    'b404_absent'      => 'ただいま席を外しております',
+    'b404_back'        => '1階へ戻る',
+    'b404_back_b1'     => 'B1 地下実験室へ戻る',
+    // 大将のセリフ。garble が true の行は、本物の文字化け（UTF-8 を Shift_JIS として読み直したもの）にして出す
+    'b404_line1'       => 'いらっしゃいませ',
+    'b404_line2'       => '本日は、どなたもいらっしゃいません',
+    'b404_line3'       => 'レーンは止めておりません。どなたかお越しになるかもしれませんので',
+    'b404_line4'       => '割れたお皿は、すべてこの階に届くことになっております',
+    'b404_line5'       => 'お帰りの階段は、あちらでございます',
+    'b404_line6'       => 'またのお越しを、お待ちしておりません',
+
     // 皿が割れたとき（api_get() の error の種類ごと）
     'break_title'        => 'お皿が割れました',
     'break_not_found'    => 'ネタ切れでございます',
@@ -160,4 +178,11 @@ function h(?string $s): string
 function asset(string $path): string
 {
     return $path . '?v=' . filemtime(__DIR__ . '/../' . $path);
+}
+
+// 本物の文字化けを作る：UTF-8 のバイト列を Shift_JIS として読み直す（「いらっしゃいませ」→「縺?ｉ縺｣…」）。
+// 読めないバイトは「?」になる。結果はいつも正しい UTF-8 の文字列なので、ほかの文字と同じく h() を通して出す
+function garble(string $s): string
+{
+    return function_exists('mb_convert_encoding') ? (string)mb_convert_encoding($s, 'UTF-8', 'SJIS-win') : $s;
 }

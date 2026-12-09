@@ -152,6 +152,18 @@ if (isset($_GET['floor']) && $_GET['floor'] === 'b1') {
     require __DIR__ . '/views/lab.php';
     exit;
 }
+// B404 存在しない階（割れた皿の下の「下の階へ」から）。外部 API は呼ばない（天気を取りに行く前にここで終える）
+if (isset($_GET['floor']) && $_GET['floor'] === '404') {
+    // このお客さんが1階で割ったお皿の数だけを読む
+    $broken = count(array_filter($_SESSION['eaten'], fn($e) => is_array($e) && ($e['ok'] ?? null) === false));
+    session_write_close();
+    $from = ($_GET['from'] ?? '') === 'b1' ? 'b1' : '';   // 戻り先（地下から来たら地下へ）。b1 以外は1階
+    // 外部へは何も読み込まないことをブラウザにも守らせる（画像・フォント・スクリプトなし）
+    header("Content-Security-Policy: default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'");
+    header('Referrer-Policy: no-referrer');
+    require __DIR__ . '/views/floor404.php';
+    exit;
+}
 // お会計のあとだけ伝票を出す（伝票がなければお店に戻す）
 if (isset($_GET['receipt'])) {
     if (empty($_SESSION['receipt'])) {
@@ -322,6 +334,8 @@ $offset = -fmod(microtime(true), $lap);
       <h3 class="dish__title"><?= h(t('break_' . $last['error'])) ?></h3>
       <p class="dish__meta"><?= h(PLATES[$last['id']]['name']) ?>・<?= h($last['error']) ?>
         <span class="code code--<?= $last['status'] ? intdiv((int)$last['status'], 100) : 5 ?>xx">HTTP <?= (int)$last['status'] ?></span></p>
+      <?php // 割れた皿からだけ行ける、存在しない階（どの割れ方でも B404 へ） ?>
+      <p class="down"><a href="?floor=404"><?= h(t('down_404')) ?></a></p>
     </article>
   <?php endif; ?>
 

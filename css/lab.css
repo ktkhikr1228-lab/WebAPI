@@ -164,3 +164,7 @@ h2 { margin: 0 0 12px; font-size: .8rem; font-weight: normal; letter-spacing: .3
   .beaker__pour, .beaker__liquid, .chalk { animation: none; }
   .beaker__liquid { height: 60%; }
 }
+
+/* 照合できなかったときの「下の階へ」（B404） */
+.chalk__down { margin: 6px 0 0; font-size: .78rem; letter-spacing: .2em; }
+.chalk__down a { color: var(--chalk-dim); text-decoration: none; border-bottom: 1px dashed var(--chalk-dim); }

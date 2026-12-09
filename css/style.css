@@ -315,6 +315,10 @@ body.weather--fog::before { background: rgba(200, 200, 200, .06); backdrop-filte
 @keyframes split-r { 0%, 30% { transform: none; } to { transform: translate(40px, 40px) rotate(28deg);  opacity: .4; } }
 @keyframes cat-in  { from { opacity: 0; } to { opacity: 1; } }
 .dish--broken .dish__thanks, .dish--broken .dish__title { color: var(--ng); }
+/* 割れた皿の下の「下の階へ」。目立たせすぎない細いリンク（気づいた人だけが降りる） */
+.down { margin: 12px 0 0; font-size: .8rem; letter-spacing: .2em; }
+.down a { color: var(--dim); text-decoration: none; border-bottom: 1px dashed var(--line); padding-bottom: 2px; }
+.down a:hover { color: var(--ng); }
 
 /* =========================================================
    創作寿司（カウンター）
