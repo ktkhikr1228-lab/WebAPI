@@ -1,0 +1,576 @@
+:root {
+  --ink: #e9e4c9;
+  --muted: #b0a884;
+  --accent: #e0c568;
+  --panel-bg: rgba(14, 15, 11, 0.78);
+  --border: rgba(224, 197, 104, 0.35);
+
+  /* カメラ位置・向き（JS から更新） */
+  --cam-x: 0px;
+  --cam-z: 0px;
+  --cam-yaw: 0deg;
+  --cam-pitch: 0deg;
+  --cam-bob: 0px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+  background: #0c0d09;
+  color: var(--ink);
+  font-family: "Consolas", "Courier New", "Yu Gothic UI", monospace;
+}
+
+/* ====== CSS 3D 迷宮空間 ====== */
+.viewport {
+  position: fixed;
+  inset: 0;
+  perspective: 580px;
+  perspective-origin: 50% 50%;
+  overflow: hidden;
+  background: #14130b;
+  cursor: crosshair;
+}
+
+.world {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+  transform:
+    translateZ(580px)
+    rotateX(var(--cam-pitch))
+    rotateY(var(--cam-yaw))
+    translate3d(calc(var(--cam-x) * -1), var(--cam-bob), calc(var(--cam-z) * -1));
+}
+
+.plane {
+  position: absolute;
+  transform-style: preserve-3d;
+  backface-visibility: visible;
+}
+
+/* 床・天井 */
+.maze-floor {
+  background:
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.16) 0 2px, transparent 2px 56px),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.16) 0 2px, transparent 2px 56px),
+    #443d23;
+}
+
+.maze-ceiling {
+  background:
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.28) 0 2px, transparent 2px 85px),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.28) 0 2px, transparent 2px 85px),
+    #3d3822;
+}
+
+/* 蛍光灯パネル */
+.ceil-light {
+  width: 130px;
+  height: 54px;
+  margin-left: -65px;
+  margin-top: -27px;
+  background: #fffbe0;
+  box-shadow: 0 0 42px 12px rgba(255, 248, 190, 0.65);
+}
+
+.ceil-light.flicker-bad {
+  animation: flicker 2.8s infinite;
+}
+
+/* 迷宮の壁（1セル幅 340px × 高さ 320px） */
+.maze-wall {
+  width: 342px;
+  height: 320px;
+  margin-left: -171px;
+  margin-top: -160px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(105, 94, 44, 0.34) 0 16px,
+      rgba(182, 166, 86, 0.16) 16px 32px
+    ),
+    linear-gradient(180deg, #867b41 0%, #a59855 45%, #6e6433 90%, #2a2512 100%);
+  box-shadow: inset 0 0 48px rgba(0, 0, 0, 0.55);
+}
+
+/* 奇妙な柱 */
+.pillar-face {
+  width: 72px;
+  height: 320px;
+  margin-left: -36px;
+  margin-top: -160px;
+  background: linear-gradient(180deg, #5d552c 0%, #7d723b 50%, #2d2814 100%);
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.65);
+}
+
+/* 奥に隠された EXIT // NO-CLIP ポータル扉 */
+.exit-portal {
+  width: 120px;
+  height: 230px;
+  margin-left: -60px;
+  margin-top: -115px;
+  background: radial-gradient(circle at 50% 45%, #ffffff 0%, #f5e28c 45%, #2b2714 100%);
+  border: 5px solid #352f18;
+  box-shadow: 0 0 65px rgba(255, 245, 170, 0.85);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #1a170a;
+  padding: 8px;
+  animation: portalPulse 2.4s ease-in-out infinite alternate;
+}
+
+.door-sign {
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.door-hint {
+  font-size: 0.62rem;
+  margin-top: 6px;
+  font-weight: 700;
+}
+
+/* ====== 5つのリミナル空間バイオーム ====== */
+body[data-biome="stairwell"] .maze-wall {
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.14) 0 2px, transparent 2px 44px),
+    linear-gradient(180deg, #64748b 0%, #94a3b8 45%, #475569 92%, #1e293b 100%);
+}
+body[data-biome="stairwell"] .maze-floor {
+  background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.18) 0 2px, transparent 2px 42px), #334155;
+}
+body[data-biome="stairwell"] .ceil-light {
+  background: #f1f5f9;
+  box-shadow: 0 0 46px 12px rgba(226, 232, 240, 0.7);
+}
+
+body[data-biome="airport"] .maze-wall {
+  background:
+    repeating-linear-gradient(90deg, rgba(15, 23, 42, 0.45) 0 8px, transparent 8px 80px),
+    linear-gradient(180deg, #1e293b 0%, #334155 48%, #0f172a 95%);
+}
+body[data-biome="airport"] .maze-floor {
+  background:
+    repeating-linear-gradient(90deg, rgba(148, 163, 184, 0.12) 0 2px, transparent 2px 70px),
+    repeating-linear-gradient(0deg, rgba(148, 163, 184, 0.12) 0 2px, transparent 2px 70px),
+    #111827;
+}
+body[data-biome="airport"] .ceil-light {
+  background: #bae6fd;
+  box-shadow: 0 0 50px 14px rgba(56, 189, 248, 0.55);
+}
+
+body[data-biome="mall"] .maze-wall {
+  background:
+    repeating-linear-gradient(90deg, rgba(244, 114, 182, 0.16) 0 4px, transparent 4px 64px),
+    linear-gradient(180deg, #3b2740 0%, #583b5e 45%, #271a2b 92%);
+}
+body[data-biome="mall"] .maze-floor {
+  background:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.07) 0 24px, transparent 24px 48px),
+    #2e2233;
+}
+body[data-biome="mall"] .ceil-light {
+  background: #fbcfe8;
+  box-shadow: 0 0 48px 14px rgba(244, 114, 182, 0.65);
+}
+
+body[data-biome="poolrooms"] .maze-wall {
+  background:
+    repeating-linear-gradient(90deg, rgba(14, 116, 144, 0.22) 0 2px, transparent 2px 26px),
+    repeating-linear-gradient(0deg, rgba(14, 116, 144, 0.22) 0 2px, transparent 2px 26px),
+    linear-gradient(180deg, #e0f2fe 0%, #bae6fd 55%, #38bdf8 96%);
+}
+body[data-biome="poolrooms"] .maze-floor {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.18) 0 2px, transparent 2px 28px),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.18) 0 2px, transparent 2px 28px),
+    #0284c7;
+}
+body[data-biome="poolrooms"] .ceil-light {
+  background: #ecfeff;
+  box-shadow: 0 0 55px 16px rgba(103, 232, 249, 0.8);
+}
+
+.clock.reversing {
+  color: #f87171;
+  text-shadow: 0 0 8px rgba(248, 113, 113, 0.8);
+}
+
+/* ====== VHS オーバーレイ ====== */
+.scanlines {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.22) 0px,
+    rgba(0, 0, 0, 0.22) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+.vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  background: radial-gradient(circle at center, transparent 38%, rgba(0, 0, 0, 0.84) 100%);
+}
+
+/* ====== HUD & 操作UI ====== */
+.vhs-hud {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 16px;
+  font-size: 0.76rem;
+  letter-spacing: 0.1em;
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+}
+
+.rec {
+  color: #ef4444;
+  font-weight: 700;
+  animation: blink 1.2s steps(2, start) infinite;
+}
+
+.hud-panel {
+  position: fixed;
+  top: 44px;
+  left: 16px;
+  z-index: 10;
+  width: min(420px, calc(100vw - 32px));
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(4px);
+  padding: 12px 14px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+}
+
+.hud-panel.collapsed .hud-body {
+  display: none;
+}
+
+.terminal-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.72rem;
+}
+
+.badge {
+  padding: 2px 7px;
+  border: 1px solid currentColor;
+  font-weight: 700;
+}
+
+.tone-safe    { color: #86efac; }
+.tone-warn    { color: #fde047; }
+.tone-danger  { color: #f87171; }
+.tone-unknown { color: #c4b5fd; }
+
+.meta-inline {
+  color: var(--muted);
+  flex: 1;
+}
+
+.btn-toggle {
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--border);
+  padding: 2px 8px;
+  font-family: inherit;
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+
+.level-title {
+  margin: 8px 0 2px;
+  font-size: 1.1rem;
+  color: var(--accent);
+}
+
+.level-sub {
+  margin: 0 0 8px;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.report-body {
+  font-size: 0.78rem;
+  line-height: 1.65;
+  max-height: 145px;
+  overflow-y: auto;
+  border-top: 1px dashed var(--border);
+  padding-top: 8px;
+}
+
+.report-body p {
+  margin: 0;
+}
+
+.sources {
+  margin-top: 8px;
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+/* 下部 移動コントロール */
+.controls {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  right: 16px;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.controls > * {
+  pointer-events: auto;
+}
+
+.dpad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.dpad-mid {
+  display: flex;
+  gap: 4px;
+}
+
+.pad-btn {
+  width: 44px;
+  height: 44px;
+  background: rgba(14, 15, 11, 0.82);
+  color: var(--accent);
+  border: 1px solid var(--border);
+  font-size: 1rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.pad-btn:active {
+  background: var(--accent);
+  color: #12120c;
+}
+
+.ctrl-hint {
+  font-size: 0.72rem;
+  color: var(--ink);
+  background: rgba(14, 15, 11, 0.72);
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+  line-height: 1.5;
+}
+
+.btn-explore {
+  background: rgba(224, 197, 104, 0.18);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  padding: 11px 18px;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-explore:hover:not(:disabled) {
+  background: var(--accent);
+  color: #12120c;
+}
+
+body.is-warping .viewport {
+  filter: brightness(2.8) contrast(2.2) blur(2px);
+  transition: filter 0.25s ease;
+}
+
+/* 時々現れる文字化けテキスト */
+.glitch-toast {
+  position: fixed;
+  left: 50%;
+  top: 52%;
+  transform: translate(-50%, -50%);
+  z-index: 9;
+  max-width: min(620px, 88vw);
+  padding: 12px 18px;
+  background: rgba(10, 10, 8, 0.72);
+  border-left: 3px solid #ef4444;
+  color: #f3eed2;
+  font-size: 1.05rem;
+  letter-spacing: 0.08em;
+  line-height: 1.6;
+  text-shadow: 2px 0 rgba(239, 68, 68, 0.75), -2px 0 rgba(34, 211, 238, 0.6);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+.glitch-toast.show {
+  opacity: 1;
+  animation: glitchJitter 0.18s steps(2, end) infinite;
+}
+
+@keyframes glitchJitter {
+  0%   { transform: translate(-50%, -50%) skewX(0deg); }
+  50%  { transform: translate(calc(-50% + 2px), calc(-50% - 1px)) skewX(-3deg); }
+  100% { transform: translate(calc(-50% - 2px), calc(-50% + 1px)) skewX(2deg); }
+}
+
+/* 迷宮内の光るゲーム端末 */
+.game-terminal {
+  width: 140px;
+  height: 170px;
+  margin-left: -70px;
+  margin-top: -85px;
+  background: radial-gradient(circle at 50% 35%, #164e63 0%, #082f49 60%, #051622 100%);
+  border: 4px solid #22d3ee;
+  box-shadow: 0 0 42px rgba(34, 211, 238, 0.7);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 10px;
+  color: #ecfeff;
+  cursor: pointer;
+}
+
+.term-tag {
+  font-size: 0.56rem;
+  color: #67e8f9;
+  letter-spacing: 0.08em;
+  margin-bottom: 4px;
+}
+
+.term-name {
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.term-desc {
+  font-size: 0.58rem;
+  color: #a5f3fc;
+  margin-top: 5px;
+}
+
+/* レトロ端末モーダル */
+.game-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: rgba(5, 7, 10, 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.game-modal.hidden {
+  display: none;
+}
+
+.game-modal-frame {
+  width: min(1160px, 96vw);
+  height: min(820px, 90vh);
+  background: #0b0f17;
+  border: 2px solid #22d3ee;
+  box-shadow: 0 0 50px rgba(34, 211, 238, 0.35);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.game-modal-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #0f172a;
+  border-bottom: 1px solid #1e293b;
+}
+
+.game-modal-title {
+  color: #22d3ee;
+  font-weight: 800;
+  font-size: 0.86rem;
+  letter-spacing: 0.06em;
+}
+
+.game-modal-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.btn-modal {
+  padding: 6px 12px;
+  border: 1px solid #38bdf8;
+  background: rgba(14, 116, 144, 0.3);
+  color: #e0f2fe;
+  text-decoration: none;
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-modal.btn-close {
+  border-color: #f43f5e;
+  background: rgba(159, 18, 57, 0.35);
+}
+
+.game-iframe {
+  flex: 1;
+  width: 100%;
+  border: none;
+  background: #090b10;
+}
+
+@keyframes blink {
+  0%, 49%  { opacity: 1; }
+  50%, 100% { opacity: 0.2; }
+}
+
+@keyframes flicker {
+  0%, 19%, 21%, 23%, 25%, 54%, 56%, 100% { opacity: 1; }
+  20%, 24%, 55% { opacity: 0.18; }
+}
+
+@keyframes portalPulse {
+  from { box-shadow: 0 0 40px rgba(255, 245, 170, 0.55); }
+  to   { box-shadow: 0 0 85px rgba(255, 250, 200, 0.95); }
+}
