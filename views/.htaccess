@@ -1,2 +1,0 @@
-# ブラウザから直接開かせない（index.php から読み込む／CLIで実行する用）
-Require all denied

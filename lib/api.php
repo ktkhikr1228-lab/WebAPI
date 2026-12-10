@@ -2,9 +2,9 @@
 /**
  * 外部APIを叩く共通関数。
  *
- * 成功も失敗も同じ形の配列で返す（＝割れた皿も「結果の1つ」として画面に出せる）:
+ * 成功も失敗も同じ形の配列で返す（＝失敗も「結果の1つ」として画面に出せる）:
  *   [
- *     'ok'     => bool,        // true なら皿は無事
+ *     'ok'     => bool,        // true なら成功
  *     'data'   => mixed,       // 成功時: JSONをデコードした配列（json=false なら文字列）
  *     'error'  => ?string,     // 失敗時の種類: not_found / rate_limit / server / timeout / network / bad_response / client
  *     'status' => int,         // HTTPステータス（通信できなかったら 0）
@@ -68,7 +68,7 @@ function api_get(string $url, array $opt = []): array
     $result['status'] = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $result['ms']     = (int)round(curl_getinfo($ch, CURLINFO_TOTAL_TIME) * 1000);
 
-    // 3) 失敗の種類を決める（ここで決めた種類が、画面の「皿の割れ方」になる）
+    // 3) 失敗の種類を決める（ここで決めた種類を、画面での失敗の見せ方に使う）
     if ($errno === CURLE_OPERATION_TIMEDOUT) {
         $result['error'] = 'timeout';
         return $result;
