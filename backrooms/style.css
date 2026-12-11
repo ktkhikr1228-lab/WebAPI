@@ -165,6 +165,13 @@ body.is-zooming .viewport { --fov: 960px; }
     translate3d(calc(var(--cam-x) * -1), var(--cam-bob), calc(var(--cam-z) * -1));
 }
 
+#chunk-root {
+  position: absolute;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+}
+
 .plane {
   position: absolute;
   transform-style: preserve-3d;

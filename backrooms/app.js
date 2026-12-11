@@ -92,11 +92,13 @@
 
   document.getElementById("btn-skip-op")?.addEventListener("click", finishOpening);
 
-  // 2. セル DOM 生成（壁の厚み・ドア枠・バイオーム固有オブジェクト）
+  // 2. セル DOM 生成（全バイオーム床 Y=+160px 統一・壁位置に合わせた正しいオブジェクト配置）
   function buildCellElement(c) {
     const cs = CELL_SIZE;
     const wh = c.wallH || 320;
-    const halfH = wh / 2;
+    const floorY = 160;          // 全バイオーム共通の床高さ
+    const ceilY = floorY - wh;   // 天井はバイオームの高さぶん上へ伸びる
+    const wallCenterY = floorY - wh / 2;
     const cx = (c.gx + 0.5) * cs;
     const cz = (c.gz + 0.5) * cs;
 
@@ -105,79 +107,94 @@
 
     let html = "";
     // 床
-    html += `<div class="plane c-floor" style="transform:translate3d(${cx}px,${halfH}px,${cz}px) rotateX(90deg);"></div>`;
+    html += `<div class="plane c-floor" style="transform:translate3d(${cx}px,${floorY}px,${cz}px) rotateX(90deg);"></div>`;
 
     // 天井（屋外バイオームは天井なし！）
     if (!c.outdoor) {
       const lightHtml = ((c.gx + c.gz) % 2 === 0)
         ? `<div class="c-light${c.lightBad ? " bad" : ""}"></div>`
         : "";
-      html += `<div class="plane c-ceil" style="transform:translate3d(${cx}px,${-halfH}px,${cz}px) rotateX(-90deg);">${lightHtml}</div>`;
+      html += `<div class="plane c-ceil" style="transform:translate3d(${cx}px,${ceilY}px,${cz}px) rotateX(-90deg);">${lightHtml}</div>`;
     }
 
     // プール実水面（足首〜膝の高さ）
     if (c.water) {
-      html += `<div class="plane c-water" style="transform:translate3d(${cx}px,${halfH - 58}px,${cz}px) rotateX(90deg);"></div>`;
+      html += `<div class="plane c-water" style="transform:translate3d(${cx}px,${floorY - 52}px,${cz}px) rotateX(90deg);"></div>`;
     }
 
     // 厚みのある壁（4方向）
-    const wStyleBase = `height:${wh}px;margin-top:${-halfH}px;`;
+    const wStyleBase = `height:${wh}px;margin-top:${-wh / 2}px;`;
     if (c.walls.N) {
-      html += `<div class="plane c-wall" style="${wStyleBase}transform:translate3d(${cx}px,0,${c.gz * cs}px);"></div>`;
+      html += `<div class="plane c-wall" style="${wStyleBase}transform:translate3d(${cx}px,${wallCenterY}px,${c.gz * cs}px);"></div>`;
     }
     if (c.walls.S) {
-      html += `<div class="plane c-wall" style="${wStyleBase}transform:translate3d(${cx}px,0,${(c.gz + 1) * cs}px);"></div>`;
+      html += `<div class="plane c-wall" style="${wStyleBase}transform:translate3d(${cx}px,${wallCenterY}px,${(c.gz + 1) * cs}px);"></div>`;
     }
     if (c.walls.W) {
-      html += `<div class="plane c-wall" style="${wStyleBase}transform:translate3d(${c.gx * cs}px,0,${cz}px) rotateY(90deg);"></div>`;
+      html += `<div class="plane c-wall" style="${wStyleBase}transform:translate3d(${c.gx * cs}px,${wallCenterY}px,${cz}px) rotateY(90deg);"></div>`;
     }
     if (c.walls.E) {
-      html += `<div class="plane c-wall" style="${wStyleBase}transform:translate3d(${(c.gx + 1) * cs}px,0,${cz}px) rotateY(90deg);"></div>`;
+      html += `<div class="plane c-wall" style="${wStyleBase}transform:translate3d(${(c.gx + 1) * cs}px,${wallCenterY}px,${cz}px) rotateY(90deg);"></div>`;
     }
 
     // 部屋⇔廊下の境目の垂れ壁・丸いアーチ
     if (c.isDoorway && !c.outdoor) {
       const rot = (c.walls.W && c.walls.E) ? "" : " rotateY(90deg)";
-      html += `<div class="plane c-header" style="transform:translate3d(${cx}px,${-halfH + 45}px,${cz}px)${rot};"></div>`;
+      html += `<div class="plane c-header" style="transform:translate3d(${cx}px,${ceilY + 45}px,${cz}px)${rot};"></div>`;
+    }
+
+    // 壁掛けオブジェクトの配置先ヘルパー（実際に存在する壁だけに貼る！）
+    function wallMount(yOffset) {
+      if (c.walls.N) return `translate3d(${cx}px,${yOffset}px,${c.gz * cs + 14}px)`;
+      if (c.walls.S) return `translate3d(${cx}px,${yOffset}px,${(c.gz + 1) * cs - 14}px) rotateY(180deg)`;
+      if (c.walls.W) return `translate3d(${c.gx * cs + 14}px,${yOffset}px,${cz}px) rotateY(90deg)`;
+      if (c.walls.E) return `translate3d(${(c.gx + 1) * cs - 14}px,${yOffset}px,${cz}px) rotateY(-90deg)`;
+      return null;
     }
 
     // エリア固有オブジェクト
     for (const p of c.props || []) {
       if (p === "pillar") {
-        html += `<div class="plane prop-pillar-f" style="height:${wh}px;margin-top:${-halfH}px;transform:translate3d(${cx}px,0,${cz - 34}px);"></div>`;
-        html += `<div class="plane prop-pillar-f" style="height:${wh}px;margin-top:${-halfH}px;transform:translate3d(${cx}px,0,${cz + 34}px);"></div>`;
-        html += `<div class="plane prop-pillar-f" style="height:${wh}px;margin-top:${-halfH}px;transform:translate3d(${cx - 34}px,0,${cz}px) rotateY(90deg);"></div>`;
-        html += `<div class="plane prop-pillar-f" style="height:${wh}px;margin-top:${-halfH}px;transform:translate3d(${cx + 34}px,0,${cz}px) rotateY(90deg);"></div>`;
+        html += `<div class="plane prop-pillar-f" style="height:${wh}px;margin-top:${-wh / 2}px;transform:translate3d(${cx}px,${wallCenterY}px,${cz - 34}px);"></div>`;
+        html += `<div class="plane prop-pillar-f" style="height:${wh}px;margin-top:${-wh / 2}px;transform:translate3d(${cx}px,${wallCenterY}px,${cz + 34}px);"></div>`;
+        html += `<div class="plane prop-pillar-f" style="height:${wh}px;margin-top:${-wh / 2}px;transform:translate3d(${cx - 34}px,${wallCenterY}px,${cz}px) rotateY(90deg);"></div>`;
+        html += `<div class="plane prop-pillar-f" style="height:${wh}px;margin-top:${-wh / 2}px;transform:translate3d(${cx + 34}px,${wallCenterY}px,${cz}px) rotateY(90deg);"></div>`;
       } else if (p === "window_ruin") {
-        html += `<div class="plane prop-window" style="transform:translate3d(${cx}px,-10px,${c.gz * cs + 14}px);"><div class="win-ruin"></div><div class="win-monster"></div></div>`;
+        const m = wallMount(floorY - 175);
+        if (m) html += `<div class="plane prop-window" style="transform:${m};"><div class="win-ruin"></div><div class="win-monster"></div></div>`;
       } else if (p === "painting") {
-        html += `<div class="plane prop-painting" style="transform:translate3d(${c.gx * cs + 14}px,-15px,${cz}px) rotateY(90deg) rotateZ(-4deg);"></div>`;
+        const m = wallMount(floorY - 175);
+        if (m) html += `<div class="plane prop-painting" style="transform:${m} rotateZ(-3deg);"></div>`;
       } else if (p === "vending") {
-        html += `<div class="plane prop-vending" style="transform:translate3d(${cx}px,${halfH - 98}px,${cz}px);"><span>売切 / SOLD OUT</span><div class="vend-slot"></div></div>`;
+        html += `<div class="plane prop-vending" style="transform:translate3d(${cx}px,${floorY - 98}px,${cz}px);"><span>売切 / SOLD OUT</span><div class="vend-slot"></div></div>`;
       } else if (p === "arcade") {
-        html += `<div class="plane prop-arcade" style="transform:translate3d(${cx}px,${halfH - 98}px,${cz}px);"><div class="arc-screen">PLAY [E]</div><small>ARCADE</small></div>`;
+        html += `<div class="plane prop-arcade" style="transform:translate3d(${cx}px,${floorY - 98}px,${cz}px);"><div class="arc-screen">PLAY [E]</div><small>ARCADE</small></div>`;
       } else if (p === "house_porch") {
-        html += `<div class="plane prop-porch" style="transform:translate3d(${cx}px,${halfH - 110}px,${c.gz * cs + 16}px);"><span class="porch-lamp"></span></div>`;
+        const m = wallMount(floorY - 110);
+        if (m) html += `<div class="plane prop-porch" style="transform:${m};"><span class="porch-lamp"></span></div>`;
       } else if (p === "bookshelf" || p === "reading_desk") {
-        html += `<div class="plane prop-bookshelf" style="transform:translate3d(${cx}px,${halfH - 120}px,${c.gz * cs + 20}px);"></div>`;
+        const m = wallMount(floorY - 120);
+        if (m) html += `<div class="plane prop-bookshelf" style="transform:${m};"></div>`;
       } else if (p === "shutter") {
-        html += `<div class="plane prop-shutter" style="transform:translate3d(${cx}px,${halfH - 110}px,${c.gz * cs + 16}px);">CLOSED</div>`;
+        const m = wallMount(floorY - 110);
+        if (m) html += `<div class="plane prop-shutter" style="transform:${m};">CLOSED</div>`;
       } else if (p === "pool_float") {
-        html += `<div class="plane prop-float" style="transform:translate3d(${cx}px,${halfH - 64}px,${cz}px) rotateX(90deg);"></div>`;
+        html += `<div class="plane prop-float" style="transform:translate3d(${cx}px,${floorY - 58}px,${cz}px) rotateX(90deg);"></div>`;
       } else if (p === "pool_ladder") {
-        html += `<div class="plane prop-ladder" style="transform:translate3d(${cx}px,${halfH - 75}px,${c.gz * cs + 16}px);"></div>`;
+        const m = wallMount(floorY - 75);
+        if (m) html += `<div class="plane prop-ladder" style="transform:${m};"></div>`;
       } else if (p === "streetlamp") {
-        html += `<div class="plane prop-lamp" style="transform:translate3d(${cx}px,${halfH - 130}px,${cz}px);"></div>`;
+        html += `<div class="plane prop-lamp" style="transform:translate3d(${cx}px,${floorY - 130}px,${cz}px);"></div>`;
       } else if (p === "cone") {
-        html += `<div class="plane prop-cone" style="transform:translate3d(${cx}px,${halfH - 26}px,${cz}px) rotateZ(18deg);"></div>`;
+        html += `<div class="plane prop-cone" style="transform:translate3d(${cx}px,${floorY - 26}px,${cz}px) rotateZ(18deg);"></div>`;
       } else if (p === "full_sign") {
-        html += `<div class="plane prop-full" style="transform:translate3d(${cx}px,${halfH - 120}px,${cz}px);">満車 FULL</div>`;
+        html += `<div class="plane prop-full" style="transform:translate3d(${cx}px,${floorY - 120}px,${cz}px);">満車 FULL</div>`;
       } else if (p === "white_doorframe") {
-        html += `<div class="plane prop-doorframe" style="transform:translate3d(${cx}px,${halfH - 115}px,${cz}px);"></div>`;
+        html += `<div class="plane prop-doorframe" style="transform:translate3d(${cx}px,${floorY - 115}px,${cz}px);"></div>`;
       } else if (p === "floating_window") {
-        html += `<div class="plane prop-window" style="transform:translate3d(${cx}px,-40px,${cz}px);"><div class="win-ruin"></div></div>`;
+        html += `<div class="plane prop-window" style="transform:translate3d(${cx}px,${floorY - 200}px,${cz}px);"><div class="win-ruin"></div></div>`;
       } else if (p === "escape_gate") {
-        html += `<div class="plane prop-escape" style="transform:translate3d(${cx}px,${halfH - 115}px,${cz}px);">EXIT<br>調査報告書 [E]</div>`;
+        html += `<div class="plane prop-escape" style="transform:translate3d(${cx}px,${floorY - 115}px,${cz}px);">EXIT<br>調査報告書 [E]</div>`;
       }
     }
 
@@ -369,8 +386,7 @@
 
     // 常にプレイヤーのほうを向くビルボード
     const angle = Math.atan2(dx, dz) * (180 / Math.PI);
-    const curCell = getCurrentCell();
-    const floorY = (curCell ? curCell.wallH : 320) / 2;
+    const floorY = 160;
     if (entityEl) {
       entityEl.style.transform = `translate3d(${entity.x.toFixed(1)}px,${floorY - 145}px,${entity.z.toFixed(1)}px) rotateY(${angle.toFixed(1)}deg)`;
     }
