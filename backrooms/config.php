@@ -16,12 +16,15 @@ define('TRACES_FILE', CACHE_DIR . '/explorer_traces.json');
 define('BACKROOMS_API_URL', 'https://backrooms.fandom.com/api.php');
 
 // 迷宮内に配置するアーケード筐体（ゲームの台）一覧
+// Cloud Run 同梱時は board-shift/index.php、ローカル XAMPP 時は ../muscle_sushi/index.php を自動選択
+define('BOARD_SHIFT_URL', is_dir(__DIR__ . '/board-shift') ? 'board-shift/index.php' : '../muscle_sushi/index.php');
+
 const GAME_TERMINALS = [
     [
         'id'   => 'board-shift',
         'name' => 'ARCADE-01 // BOARD SHIFT',
         'desc' => 'オセロ × ミニ将棋 × World API',
-        'url'  => '../muscle_sushi/index.php',
+        'url'  => BOARD_SHIFT_URL,
     ],
     [
         'id'   => 'azure-game',
