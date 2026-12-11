@@ -69,7 +69,8 @@ function get_piece_moves(array $board, array $from, array $piece): array
             return;
         }
         $dest = $board[$r][$c];
-        if ($dest === null || $dest['owner'] !== $piece['owner']) {
+        // 結界（shield）が残っている相手の駒は取れない
+        if ($dest === null || ($dest['owner'] !== $piece['owner'] && empty($dest['shield']))) {
             $targets[] = ['row' => $r, 'col' => $c];
         }
     };
@@ -82,7 +83,7 @@ function get_piece_moves(array $board, array $from, array $piece): array
             if ($dest === null) {
                 $targets[] = ['row' => $r, 'col' => $c];
             } else {
-                if ($dest['owner'] !== $piece['owner']) {
+                if ($dest['owner'] !== $piece['owner'] && empty($dest['shield'])) {
                     $targets[] = ['row' => $r, 'col' => $c];
                 }
                 break;
@@ -220,6 +221,19 @@ function get_all_valid_shogi_actions(array $state, string $player): array
     return $actions;
 }
 
+/** 結界の残りターンを 1 つ減らす（ターン終了時） */
+function tick_shogi_shields(array $shogi): array
+{
+    for ($r = 0; $r < SHOGI_SIZE; $r++) {
+        for ($c = 0; $c < SHOGI_SIZE; $c++) {
+            if (!empty($shogi['board'][$r][$c]['shield'])) {
+                $shogi['board'][$r][$c]['shield']--;
+            }
+        }
+    }
+    return $shogi;
+}
+
 function is_king_in_check(array $board, string $defender): bool
 {
     $kingPos = null;
@@ -317,6 +331,7 @@ function apply_shogi_action(array $state, array $action, string $player): ?array
             'type'     => $piece['type'],
             'owner'    => $piece['owner'],
             'promoted' => !empty($piece['promoted']) || $canPromote,
+            'shield'   => (int)($piece['shield'] ?? 0),
         ];
     } elseif ($kind === 'drop') {
         $pieceType = (string)($action['pieceType'] ?? '');
@@ -397,6 +412,27 @@ function choose_cpu_shogi_action(array $state, string $player = 'cpu'): ?array
         }
         if ($action['kind'] === 'move') {
             $score += ($action['to']['row'] - $action['from']['row']) * $forwardSign * 1.5;
+        }
+
+        // 1 手先読み：相手の返しの手で、王が取られる／動かした駒が取り返されるなら減点
+        $opponent = $player === 'cpu' ? 'player' : 'cpu';
+        $to = $action['to'];
+        $moved = $res['state']['board'][$to['row']][$to['col']];
+        foreach (get_all_valid_shogi_actions($res['state'], $opponent) as $reply) {
+            if ($reply['kind'] !== 'move') {
+                continue;
+            }
+            $target = $res['state']['board'][$reply['to']['row']][$reply['to']['col']];
+            if ($target === null) {
+                continue;
+            }
+            if ($target['type'] === 'king') {
+                $score -= 1000;
+                break;
+            }
+            if ($reply['to'] == $to && $moved !== null) {
+                $score -= SHOGI_PIECE_VALUES[$moved['type']] * 8;
+            }
         }
 
         if ($score > $bestScore) {

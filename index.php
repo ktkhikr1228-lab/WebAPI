@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/config.php';
-require_once __DIR__ . '/lib/othello.php';
+require_once __DIR__ . '/lib/engine.php';
+require_once __DIR__ . '/lib/world_rules.php';
 
 session_start();
 
@@ -11,102 +12,135 @@ function h(string $s): string
     return htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 }
 
-/* ---------- 操作を受ける（POST → 処理 → GET に戻す） ---------- */
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $action = $_POST['action'] ?? '';
-
-    if ($action === 'new') {
-        $mode = ($_POST['mode'] ?? '') === 'local' ? 'local' : 'cpu';
-        $_SESSION['game'] = new_game($mode);
-    } elseif ($action === 'move' && isset($_SESSION['game'])) {
-        $g = $_SESSION['game'];
-        // マスのボタンは "行,列" を送ってくる（例: "2,3"）
-        $isHumanTurn = $g['mode'] === 'local' || $g['turn'] !== $g['cpu'];
-        if (preg_match('/^([0-7]),([0-7])$/', (string)($_POST['rc'] ?? ''), $m) && $isHumanTurn) {
-            $next = play($g, (int)$m[1], (int)$m[2]);
-            if ($next !== null) {
-                $_SESSION['game'] = run_cpu($next);
-            }
-        }
-    }
-    header('Location: ' . strtok($_SERVER['REQUEST_URI'], '?'), true, 303);
-    exit;
+if (!isset($_SESSION['board_shift']) || !is_array($_SESSION['board_shift'])) {
+    $rules = fetch_world_match_rules();
+    $_SESSION['board_shift'] = create_initial_game_state($rules);
 }
-
-$g = $_SESSION['game'] ?? new_game('cpu');
-$_SESSION['game'] = $g;
-
-$count   = count_stones($g['board']);
-$canPlay = !$g['over'] && ($g['mode'] === 'local' || $g['turn'] !== $g['cpu']);
-$legal   = [];
-if ($canPlay) {
-    foreach (legal_moves($g['board'], $g['turn']) as [$r, $c]) {
-        $legal["$r,$c"] = true;
-    }
-}
-$flipped = [];
-foreach ($g['flipped'] as [$r, $c]) {
-    $flipped["$r,$c"] = true;
-}
-$last = $g['last'] ? implode(',', $g['last']) : '';
+$g = $_SESSION['board_shift'];
+$worldMeta = $g['worldMeta'] ?? ['theme' => 'normal', 'anyFallback' => false, 'sources' => []];
+$theme = (string)($worldMeta['theme'] ?? 'normal');
 ?>
 <!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>オセロ（仮）</title>
+<title>BOARD SHIFT × WORLD API</title>
 <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
-<main class="wrap">
-  <h1>オセロ（仮）</h1>
-
-  <section class="status">
-    <div class="score">
-      <span class="chip black"></span> 黒 <?= $count[BLACK] ?>
-      <span class="sep">–</span>
-      <span class="chip white"></span> 白 <?= $count[WHITE] ?>
+<body data-theme="<?= h($theme) ?>">
+<div class="app">
+  <header class="header">
+    <div class="brand">
+      <h1>BOARD SHIFT <span class="sub">Othello × Mini Shogi × World API</span></h1>
+      <p class="tagline">毎ターン盤面が入れ替わる2盤同時対戦。現実世界のWeb APIデータが毎試合のルールを決める。</p>
     </div>
-    <p class="turn">
-      <?php if ($g['over']): ?>
-        終局
-      <?php else: ?>
-        <?= h(color_name($g['turn'])) ?>の番<?= $g['mode'] === 'cpu' ? ($g['turn'] === $g['cpu'] ? '（CPU）' : '（あなた）') : '' ?>
-      <?php endif; ?>
-    </p>
-    <p class="message"><?= h($g['message']) ?></p>
+    <div class="header-actions">
+      <button type="button" class="btn btn-primary" data-new-match="">🌐 現実データで新規対局</button>
+      <div class="mode-group" aria-label="時間モード指定">
+        <button type="button" class="btn btn-mode" data-new-match="blitz">Blitz 10s</button>
+        <button type="button" class="btn btn-mode" data-new-match="standard">Standard 25s</button>
+        <button type="button" class="btn btn-mode" data-new-match="tactical">Tactical 60s</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 外部 Web API ルール決定バナー -->
+  <section class="world-panel" id="world-panel" aria-label="現実データによる試合ルール">
+    <div class="world-panel-head">
+      <span class="world-badge">LIVE WORLD RULES</span>
+      <span class="world-note" id="world-note">
+        <?php if (!empty($worldMeta['anyFallback'])): ?>
+          一部API取得失敗のため既定ルールで補完しています
+        <?php else: ?>
+          3つの外部Web APIから、この試合のルールを自動生成しました
+        <?php endif; ?>
+      </span>
+    </div>
+    <div class="world-cards" id="world-cards">
+      <?php foreach (($worldMeta['sources'] ?? []) as $src): ?>
+        <div class="world-card <?= !empty($src['ok']) ? 'ok' : 'fallback' ?>">
+          <div class="world-card-top">
+            <strong><?= h((string)($src['api'] ?? '')) ?></strong>
+            <span class="pill"><?= !empty($src['ok']) ? (!empty($src['cached']) ? 'CACHE' : 'LIVE ' . (int)($src['ms'] ?? 0) . 'ms') : 'FALLBACK' ?></span>
+          </div>
+          <div class="world-summary"><?= h((string)($src['summary'] ?? '')) ?></div>
+          <div class="world-effect">▶ <?= h((string)($src['effect'] ?? '')) ?></div>
+        </div>
+      <?php endforeach; ?>
+    </div>
   </section>
 
-  <form method="post" class="board" aria-label="盤">
-    <input type="hidden" name="action" value="move">
-    <?php for ($r = 0; $r < SIZE; $r++): ?>
-      <?php for ($c = 0; $c < SIZE; $c++):
-        $key   = "$r,$c";
-        $stone = $g['board'][$r][$c];
-        $cls   = ['cell'];
-        if ($key === $last)          { $cls[] = 'last'; }
-        if (isset($legal[$key]))     { $cls[] = 'legal'; }
-      ?>
-        <?php if (isset($legal[$key])): ?>
-          <button type="submit" class="<?= implode(' ', $cls) ?>" name="rc" value="<?= $key ?>"
-                  aria-label="<?= $r + 1 ?>行<?= $c + 1 ?>列に置く"></button>
-        <?php else: ?>
-          <div class="<?= implode(' ', $cls) ?>">
-            <?php if ($stone !== null): ?>
-              <span class="stone <?= $stone === BLACK ? 'black' : 'white' ?><?= isset($flipped[$key]) ? ' flip' : '' ?><?= $key === $last ? ' placed' : '' ?>"></span>
-            <?php endif; ?>
-          </div>
-        <?php endif; ?>
-      <?php endfor; ?>
-    <?php endfor; ?>
-  </form>
+  <!-- 上部 HUD -->
+  <section class="hud" aria-label="試合ステータス">
+    <div class="hud-card">
+      <div class="hud-label">TURN / BOARD</div>
+      <div class="hud-value" id="hud-turn">1 / 16</div>
+    </div>
+    <div class="hud-card">
+      <div class="hud-label">残り時間（サーバー判定）</div>
+      <div class="hud-value" id="hud-timer">--s</div>
+    </div>
+    <div class="hud-card">
+      <div class="hud-label">所持 GP（あなた / CPU）</div>
+      <div class="hud-value" id="hud-gp">3 GP / 3 GP</div>
+    </div>
+    <div class="hud-card">
+      <div class="hud-label">オセロ石数 / 将棋捕獲</div>
+      <div class="hud-value hud-small" id="hud-counts">黒 2 - 白 2 | 捕獲 0 - 0</div>
+    </div>
+  </section>
 
-  <form method="post" class="controls">
-    <input type="hidden" name="action" value="new">
-    <button name="mode" value="cpu">CPU と対戦</button>
-    <button name="mode" value="local">ふたりで対戦</button>
-  </form>
-</main>
+  <!-- 勝敗バナー -->
+  <div id="winner-banner" class="winner-banner hidden" role="status"></div>
+
+  <!-- メインエリア -->
+  <main class="main-grid">
+    <!-- 左：アクティブ盤面 -->
+    <section class="board-stage">
+      <div class="stage-bar">
+        <span class="stage-title" id="stage-title">現在の操作盤面：オセロ（黒）</span>
+        <button type="button" id="btn-pass" class="btn btn-danger hidden">置ける場所なし（パスで +4 GP）</button>
+      </div>
+
+      <div class="board-frame" id="board-frame">
+        <div id="active-board"></div>
+      </div>
+
+      <!-- 将棋の持ち駒 -->
+      <div id="shogi-hand-box" class="hand-box hidden">
+        <div class="hand-label">持ち駒（クリックして空マスへ打つ / 二歩禁止）</div>
+        <div id="shogi-hand-list" class="hand-list"></div>
+      </div>
+    </section>
+
+    <!-- 右：勝利条件・GPスキル・裏盤面・ログ -->
+    <aside class="sidebar">
+      <section class="panel">
+        <h2>今回の勝利条件（3つ中 過半数で勝利）</h2>
+        <div id="conditions-list" class="conditions-list"></div>
+      </section>
+
+      <section class="panel">
+        <h2>GP スキル</h2>
+        <div id="skills-grid" class="skills-grid"></div>
+      </section>
+
+      <div class="sub-grid">
+        <section class="panel mini-panel">
+          <h2 id="back-board-title">裏盤面（CPU操作中）</h2>
+          <div id="back-board" class="back-board"></div>
+        </section>
+
+        <section class="panel log-panel">
+          <h2>アクションログ</h2>
+          <ul id="log-list" class="log-list"></ul>
+        </section>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<script src="js/app.js"></script>
 </body>
 </html>

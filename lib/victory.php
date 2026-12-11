@@ -170,6 +170,7 @@ function evaluate_victory_conditions(array $state, bool $isGameEnd): array
     $majority = intdiv(count($updatedConditions), 2) + 1;
 
     $winner = null;
+    $tiebreak = null;
     if ($playerWins >= $majority) {
         $winner = 'player';
     } elseif ($cpuWins >= $majority) {
@@ -180,7 +181,19 @@ function evaluate_victory_conditions(array $state, bool $isGameEnd): array
         } elseif ($cpuWins > $playerWins) {
             $winner = 'cpu';
         } else {
-            $winner = 'draw';
+            // 取った条件の数が同じなら、オセロの石の数 → 累計 GP の順で決める。
+            // 石を先にするのは、GP長者を引いた試合で GP が二重に効かないようにするため
+            $stones = count_othello_stones($state['othelloBoard']);
+            $gp = $state['totalGpEarned'];
+            if ($stones['player'] !== $stones['cpu']) {
+                $winner = $stones['player'] > $stones['cpu'] ? 'player' : 'cpu';
+                $tiebreak = 'stones';
+            } elseif ($gp['player'] !== $gp['cpu']) {
+                $winner = $gp['player'] > $gp['cpu'] ? 'player' : 'cpu';
+                $tiebreak = 'gp';
+            } else {
+                $winner = 'draw';
+            }
         }
     }
 
@@ -189,5 +202,6 @@ function evaluate_victory_conditions(array $state, bool $isGameEnd): array
         'newlyClaimedByPlayer' => $newlyClaimedByPlayer,
         'newlyClaimedByCpu'    => $newlyClaimedByCpu,
         'winner'               => $winner,
+        'tiebreak'             => $tiebreak,   // 'stones' / 'gp' / null（決着の付け方。画面の説明用）
     ];
 }

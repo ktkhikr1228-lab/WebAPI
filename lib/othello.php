@@ -8,7 +8,7 @@ declare(strict_types=1);
  * セルの形式: null または ['owner' => 'player'|'cpu', 'lockedTurns' => int]
  */
 
-const OTHELLO_SIZE = 8;
+const OTHELLO_SIZE = 6;   // 20 ターン（1 人 10 手）で盤が 6 割ほど埋まり、角の取り合いが起きる大きさ
 const OTHELLO_DIRS = [
     [-1, -1], [-1, 0], [-1, 1],
     [0, -1],           [0, 1],
@@ -92,7 +92,8 @@ function get_valid_othello_moves(array $board, string $player): array
     return $moves;
 }
 
-function apply_othello_move(array $board, array $pos, string $player, int $lockTurns = 0): ?array
+/** $flipLock: 返した石にも付けるロックのターン数（カード「鉄壁」用。普段は 0） */
+function apply_othello_move(array $board, array $pos, string $player, int $lockTurns = 0, int $flipLock = 0): ?array
 {
     $row = (int)$pos['row'];
     $col = (int)$pos['col'];
@@ -108,7 +109,7 @@ function apply_othello_move(array $board, array $pos, string $player, int $lockT
         $fr = $flipPos['row'];
         $fc = $flipPos['col'];
         if ($nextBoard[$fr][$fc] !== null) {
-            $nextBoard[$fr][$fc] = ['owner' => $player, 'lockedTurns' => 0];
+            $nextBoard[$fr][$fc] = ['owner' => $player, 'lockedTurns' => $flipLock];
         }
     }
 
