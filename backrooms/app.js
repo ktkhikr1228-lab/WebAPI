@@ -1,342 +1,692 @@
-// 補助用 JS：WASD 迷宮移動 + マウス視点操作 + Pointer Lock を維持したままの No-clip ワープ
+/**
+ * 補助用 JS：
+ * - スーパー地下 3D オープニング制御
+ * - 無限チャンク（api_chunk.php）＋ 9×9 視界カリング描画
+ * - WASD 歩行 / Shift ダッシュ（スタミナ） / F 懐中電灯 / 右クリック VHS ズーム / E インタラクト
+ * - 2.5〜3m 融合体 AI ＆ 規制モード（巨大犬）＋ 画面端赤/ピンク点滅
+ * - 逆行する時計・文字化け API・自販機・図書館の本・アーケード筐体・調査報告書・Web Audio 環境音
+ */
 (function () {
+  const boot = JSON.parse(document.getElementById("boot-data")?.textContent || "{}");
   const root = document.documentElement;
   const viewport = document.getElementById("viewport");
-  const world = document.getElementById("world");
-  const form = document.getElementById("explore-form");
-  const btn = document.getElementById("btn-explore");
-  const hudPanel = document.getElementById("hud-panel");
-  const toggleBtn = document.getElementById("btn-toggle");
-  const coordsHud = document.getElementById("coords-hud");
+  const chunkRoot = document.getElementById("chunk-root");
+  const entityEl = document.getElementById("entity-actor");
+  const dangerPulse = document.getElementById("danger-pulse");
+  const interactPrompt = document.getElementById("interact-prompt");
 
-  let maze = JSON.parse(viewport.dataset.maze || "{}");
-  let camX = 0;
-  let camZ = 0;
+  const CELL_SIZE = boot.cellSize || 340;
+  const SEED = boot.seed || 20261211;
+  const IS_REAL_DAY = boot.isRealDay ? 1 : 0;
+  const BASE_ELEV = Number(boot.ctx?.elevation?.elevation ?? 14.2);
+
+  // セルキャッシュ（key = "gx,gz"）
+  const cellMap = new Map();
+  const mountedDom = new Map();
+  let lastChunkKey = "";
+  let fetchingChunk = false;
+
+  // カメラ＆プレイヤー状態
+  let inOpening = true;
+  let modalOpen = false;
+  let camX = CELL_SIZE * 0.5;
+  let camZ = CELL_SIZE * 0.5;
   let camYaw = 0;
   let camPitch = 0;
   let stepPhase = 0;
-  let warping = false;
+  let stamina = 100;
+  let exhausted = false;
+  let flashlightOn = true;
+  let dogMode = false;
   let dragging = false;
-  let modalOpen = false;
-  let terminalCooldownUntil = 0;
   const keys = new Set();
 
-  const gameModal = document.getElementById("game-modal");
-  const gameIframe = document.getElementById("game-iframe");
-  const gameTitle = document.getElementById("game-modal-title");
-  const gameExt = document.getElementById("game-modal-ext");
-  const gameClose = document.getElementById("game-modal-close");
+  // 統計（調査報告書用）
+  const stats = {
+    maxDepth: 0,
+    biomes: new Set(["黄ばんだ廊下 / ロビー"]),
+    booksRead: 0,
+    cansDrunk: 0,
+    arcadesPlayed: 0,
+    caughtCount: 0,
+  };
 
-  function openTerminal(term) {
-    if (modalOpen || !gameModal || !gameIframe) return;
-    modalOpen = true;
-    dragging = false;
-    keys.clear();
-    if (document.pointerLockElement) {
-      document.exitPointerLock();
+  // 2.5〜3m エンティティ状態
+  const entity = {
+    active: false,
+    x: CELL_SIZE * 4.5,
+    z: CELL_SIZE * -4.5,
+    chasing: false,
+    cooldownUntil: 0,
+  };
+
+  // 1. スーパー地下 3D オープニング
+  const opStage = document.getElementById("opening-stage");
+  const opWorld = document.getElementById("opening-world");
+  const opDoor = document.getElementById("op-door");
+  const opCaption = document.getElementById("op-caption");
+
+  function finishOpening() {
+    inOpening = false;
+    document.body.classList.remove("in-opening");
+    if (opStage) {
+      opStage.classList.add("fade-out");
+      setTimeout(() => opStage.classList.add("hidden"), 650);
     }
-    if (gameTitle) gameTitle.textContent = `${term.name} — ${term.desc}`;
-    if (gameExt) gameExt.href = term.url;
-    gameIframe.src = term.url;
-    gameModal.classList.remove("hidden");
   }
 
-  function closeTerminal() {
-    if (!modalOpen || !gameModal || !gameIframe) return;
-    modalOpen = false;
-    terminalCooldownUntil = performance.now() + 3000;
-    gameModal.classList.add("hidden");
-    gameIframe.src = "about:blank";
-  }
-
-  if (gameClose) {
-    gameClose.addEventListener("click", closeTerminal);
-  }
-  window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && modalOpen) {
-      closeTerminal();
-    }
+  document.getElementById("btn-open-door")?.addEventListener("click", () => {
+    if (!opDoor || !opWorld) { finishOpening(); return; }
+    opDoor.classList.add("open");
+    if (opCaption) opCaption.textContent = "扉の向こうに、見覚えのある黄ばんだ空間が広がっている……";
+    setTimeout(() => {
+      opWorld.classList.add("stepping-in");
+    }, 550);
+    setTimeout(() => {
+      opDoor.classList.remove("open");
+      opDoor.classList.add("slam");
+      if (opCaption) opCaption.textContent = "バタン！！ 背後で鉄扉が強制的に閉まった。もう戻れない。";
+    }, 1500);
+    setTimeout(finishOpening, 2250);
   });
 
-  function resetToStart() {
-    const cs = maze.cellSize || 340;
-    camX = (maze.start.c + 0.5) * cs;
-    camZ = (maze.start.r + 0.5) * cs;
-    camPitch = 0;
-    applyCamera();
-  }
+  document.getElementById("btn-skip-op")?.addEventListener("click", finishOpening);
 
-  // Pointer Lock を解除せずに fetch で次の空間＆迷宮へシームレス遷移
-  async function warpToNextSpace() {
-    if (warping) return;
-    warping = true;
-    document.body.classList.add("is-warping");
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = "No-clipping...";
+  // 2. セル DOM 生成（壁の厚み・ドア枠・バイオーム固有オブジェクト）
+  function buildCellElement(c) {
+    const cs = CELL_SIZE;
+    const wh = c.wallH || 320;
+    const halfH = wh / 2;
+    const cx = (c.gx + 0.5) * cs;
+    const cz = (c.gz + 0.5) * cs;
+
+    const wrap = document.createElement("div");
+    wrap.className = `plane cell-group cell-${c.biome}`;
+
+    let html = "";
+    // 床
+    html += `<div class="plane c-floor" style="transform:translate3d(${cx}px,${halfH}px,${cz}px) rotateX(90deg);"></div>`;
+
+    // 天井（屋外バイオームは天井なし！）
+    if (!c.outdoor) {
+      const lightHtml = ((c.gx + c.gz) % 2 === 0)
+        ? `<div class="c-light${c.lightBad ? " bad" : ""}"></div>`
+        : "";
+      html += `<div class="plane c-ceil" style="transform:translate3d(${cx}px,${-halfH}px,${cz}px) rotateX(-90deg);">${lightHtml}</div>`;
     }
 
+    // プール実水面（足首〜膝の高さ）
+    if (c.water) {
+      html += `<div class="plane c-water" style="transform:translate3d(${cx}px,${halfH - 58}px,${cz}px) rotateX(90deg);"></div>`;
+    }
+
+    // 厚みのある壁（4方向）
+    const wStyleBase = `height:${wh}px;margin-top:${-halfH}px;`;
+    if (c.walls.N) {
+      html += `<div class="plane c-wall" style="${wStyleBase}transform:translate3d(${cx}px,0,${c.gz * cs}px);"></div>`;
+    }
+    if (c.walls.S) {
+      html += `<div class="plane c-wall" style="${wStyleBase}transform:translate3d(${cx}px,0,${(c.gz + 1) * cs}px);"></div>`;
+    }
+    if (c.walls.W) {
+      html += `<div class="plane c-wall" style="${wStyleBase}transform:translate3d(${c.gx * cs}px,0,${cz}px) rotateY(90deg);"></div>`;
+    }
+    if (c.walls.E) {
+      html += `<div class="plane c-wall" style="${wStyleBase}transform:translate3d(${(c.gx + 1) * cs}px,0,${cz}px) rotateY(90deg);"></div>`;
+    }
+
+    // 部屋⇔廊下の境目の垂れ壁・丸いアーチ
+    if (c.isDoorway && !c.outdoor) {
+      const rot = (c.walls.W && c.walls.E) ? "" : " rotateY(90deg)";
+      html += `<div class="plane c-header" style="transform:translate3d(${cx}px,${-halfH + 45}px,${cz}px)${rot};"></div>`;
+    }
+
+    // エリア固有オブジェクト
+    for (const p of c.props || []) {
+      if (p === "pillar") {
+        html += `<div class="plane prop-pillar-f" style="height:${wh}px;margin-top:${-halfH}px;transform:translate3d(${cx}px,0,${cz - 34}px);"></div>`;
+        html += `<div class="plane prop-pillar-f" style="height:${wh}px;margin-top:${-halfH}px;transform:translate3d(${cx}px,0,${cz + 34}px);"></div>`;
+        html += `<div class="plane prop-pillar-f" style="height:${wh}px;margin-top:${-halfH}px;transform:translate3d(${cx - 34}px,0,${cz}px) rotateY(90deg);"></div>`;
+        html += `<div class="plane prop-pillar-f" style="height:${wh}px;margin-top:${-halfH}px;transform:translate3d(${cx + 34}px,0,${cz}px) rotateY(90deg);"></div>`;
+      } else if (p === "window_ruin") {
+        html += `<div class="plane prop-window" style="transform:translate3d(${cx}px,-10px,${c.gz * cs + 14}px);"><div class="win-ruin"></div><div class="win-monster"></div></div>`;
+      } else if (p === "painting") {
+        html += `<div class="plane prop-painting" style="transform:translate3d(${c.gx * cs + 14}px,-15px,${cz}px) rotateY(90deg) rotateZ(-4deg);"></div>`;
+      } else if (p === "vending") {
+        html += `<div class="plane prop-vending" style="transform:translate3d(${cx}px,${halfH - 98}px,${cz}px);"><span>売切 / SOLD OUT</span><div class="vend-slot"></div></div>`;
+      } else if (p === "arcade") {
+        html += `<div class="plane prop-arcade" style="transform:translate3d(${cx}px,${halfH - 98}px,${cz}px);"><div class="arc-screen">PLAY [E]</div><small>ARCADE</small></div>`;
+      } else if (p === "house_porch") {
+        html += `<div class="plane prop-porch" style="transform:translate3d(${cx}px,${halfH - 110}px,${c.gz * cs + 16}px);"><span class="porch-lamp"></span></div>`;
+      } else if (p === "bookshelf" || p === "reading_desk") {
+        html += `<div class="plane prop-bookshelf" style="transform:translate3d(${cx}px,${halfH - 120}px,${c.gz * cs + 20}px);"></div>`;
+      } else if (p === "shutter") {
+        html += `<div class="plane prop-shutter" style="transform:translate3d(${cx}px,${halfH - 110}px,${c.gz * cs + 16}px);">CLOSED</div>`;
+      } else if (p === "pool_float") {
+        html += `<div class="plane prop-float" style="transform:translate3d(${cx}px,${halfH - 64}px,${cz}px) rotateX(90deg);"></div>`;
+      } else if (p === "pool_ladder") {
+        html += `<div class="plane prop-ladder" style="transform:translate3d(${cx}px,${halfH - 75}px,${c.gz * cs + 16}px);"></div>`;
+      } else if (p === "streetlamp") {
+        html += `<div class="plane prop-lamp" style="transform:translate3d(${cx}px,${halfH - 130}px,${cz}px);"></div>`;
+      } else if (p === "cone") {
+        html += `<div class="plane prop-cone" style="transform:translate3d(${cx}px,${halfH - 26}px,${cz}px) rotateZ(18deg);"></div>`;
+      } else if (p === "full_sign") {
+        html += `<div class="plane prop-full" style="transform:translate3d(${cx}px,${halfH - 120}px,${cz}px);">満車 FULL</div>`;
+      } else if (p === "white_doorframe") {
+        html += `<div class="plane prop-doorframe" style="transform:translate3d(${cx}px,${halfH - 115}px,${cz}px);"></div>`;
+      } else if (p === "floating_window") {
+        html += `<div class="plane prop-window" style="transform:translate3d(${cx}px,-40px,${cz}px);"><div class="win-ruin"></div></div>`;
+      } else if (p === "escape_gate") {
+        html += `<div class="plane prop-escape" style="transform:translate3d(${cx}px,${halfH - 115}px,${cz}px);">EXIT<br>調査報告書 [E]</div>`;
+      }
+    }
+
+    wrap.innerHTML = html;
+    return wrap;
+  }
+
+  function registerCells(cells) {
+    for (const c of cells || []) {
+      cellMap.set(`${c.gx},${c.gz}`, c);
+    }
+  }
+
+  // 9×9 視界カリング（カメラ周囲のみ DOM 展開）
+  function updateVisibleChunks(cx, cz) {
+    const needed = new Set();
+    const radius = 4;
+    for (let dz = -radius; dz <= radius; dz++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const key = `${cx + dx},${cz + dz}`;
+        if (cellMap.has(key)) {
+          needed.add(key);
+          if (!mountedDom.has(key)) {
+            const el = buildCellElement(cellMap.get(key));
+            chunkRoot.appendChild(el);
+            mountedDom.set(key, el);
+          }
+        }
+      }
+    }
+    for (const [key, el] of mountedDom.entries()) {
+      if (!needed.has(key)) {
+        el.remove();
+        mountedDom.delete(key);
+      }
+    }
+  }
+
+  async function ensureChunkAround(cx, cz) {
+    const key = `${cx},${cz}`;
+    if (key === lastChunkKey || fetchingChunk) return;
+    lastChunkKey = key;
+    updateVisibleChunks(cx, cz);
+
+    // 未取得セルがあれば PHP サーバーから 9×9 チャンク取得
+    let missing = false;
+    for (let dz = -4; dz <= 4 && !missing; dz++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        if (!cellMap.has(`${cx + dx},${cz + dz}`)) {
+          missing = true;
+          break;
+        }
+      }
+    }
+    if (!missing) return;
+
+    fetchingChunk = true;
     try {
-      const res = await fetch("api_space.php?t=" + Date.now());
+      const res = await fetch(`api_chunk.php?seed=${SEED}&cx=${cx}&cz=${cz}&radius=4&day=${IS_REAL_DAY}`);
       const data = await res.json();
       if (data && data.ok) {
-        maze = data.maze;
-        world.innerHTML = data.mazeHtml;
-        if (maze.biome) {
-          document.body.dataset.biome = maze.biome.id;
-          const bHud = document.getElementById("biome-hud");
-          if (bHud) bHud.textContent = maze.biome.name;
-        }
-
-        // HUD を安全にテキスト更新（textContent のみ使用）
-        const clsEl = document.getElementById("hud-class");
-        if (clsEl) {
-          clsEl.textContent = data.status.class;
-          clsEl.className = "badge tone-" + data.status.tone;
-        }
-        const metaEl = document.getElementById("hud-meta");
-        if (metaEl) metaEl.textContent = `HUM: ${data.status.humHz} / STABILITY: ${data.status.stability}`;
-        const titleEl = document.getElementById("hud-title");
-        if (titleEl) titleEl.textContent = data.entry.title;
-        const subEl = document.getElementById("hud-sub");
-        if (subEl) subEl.textContent = data.status.description;
-        const extEl = document.getElementById("hud-extract");
-        if (extEl) extEl.textContent = data.entry.extract;
-        const srcEl = document.getElementById("hud-sources");
-        if (srcEl) srcEl.textContent = `TEXT: ${data.entry.source} / VISUAL: ${data.bg.source}`;
-
-        resetToStart();
+        registerCells(data.cells);
+        updateVisibleChunks(cx, cz);
       }
     } catch (e) {
-      // 通信失敗時は通常リロードにフォールバック
-      if (form) form.submit();
-      return;
+      // オフライン時は既存キャッシュで継続
     } finally {
-      setTimeout(() => {
-        document.body.classList.remove("is-warping");
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = "別の空間へ (No-clip)";
-        }
-        warping = false;
-      }, 280);
+      fetchingChunk = false;
     }
   }
+
+  // 初期チャンク登録
+  registerCells(boot.cells);
+  updateVisibleChunks(0, 0);
+
+  // 3. 当たり判定（壁の厚み＋角すり抜け防止）
+  function getCurrentCell(x = camX, z = camZ) {
+    const gx = Math.floor(x / CELL_SIZE);
+    const gz = Math.floor(z / CELL_SIZE);
+    return cellMap.get(`${gx},${gz}`) || null;
+  }
+
+  function canStand(x, z) {
+    const gx = Math.floor(x / CELL_SIZE);
+    const gz = Math.floor(z / CELL_SIZE);
+    const cell = cellMap.get(`${gx},${gz}`);
+    if (!cell) return false;
+
+    const margin = 52;
+    const lx = x - gx * CELL_SIZE;
+    const lz = z - gz * CELL_SIZE;
+
+    if (cell.walls.N && lz < margin) return false;
+    if (cell.walls.S && lz > CELL_SIZE - margin) return false;
+    if (cell.walls.W && lx < margin) return false;
+    if (cell.walls.E && lx > CELL_SIZE - margin) return false;
+
+    const nearN = lz < margin, nearS = lz > CELL_SIZE - margin;
+    const nearW = lx < margin, nearE = lx > CELL_SIZE - margin;
+    if (nearN && nearW && (!cellMap.has(`${gx - 1},${gz - 1}`))) return false;
+    if (nearN && nearE && (!cellMap.has(`${gx + 1},${gz - 1}`))) return false;
+    if (nearS && nearW && (!cellMap.has(`${gx - 1},${gz + 1}`))) return false;
+    if (nearS && nearE && (!cellMap.has(`${gx + 1},${gz + 1}`))) return false;
+
+    return true;
+  }
+
+  // 4. カメラ更新・最寄りインタラクト検出
+  let activeInteract = null;
 
   function applyCamera() {
     root.style.setProperty("--cam-x", camX.toFixed(1) + "px");
     root.style.setProperty("--cam-z", camZ.toFixed(1) + "px");
     root.style.setProperty("--cam-yaw", camYaw.toFixed(1) + "deg");
     root.style.setProperty("--cam-pitch", camPitch.toFixed(1) + "deg");
-    root.style.setProperty("--cam-bob", (Math.sin(stepPhase) * 5).toFixed(1) + "px");
+    root.style.setProperty("--cam-bob", (Math.sin(stepPhase) * 6).toFixed(1) + "px");
 
-    const cs = maze.cellSize || 340;
-    const ex = (maze.exit.c + 0.5) * cs;
-    const ez = (maze.exit.r + 0.5) * cs;
-    const distPx = Math.hypot(ex - camX, ez - camZ);
+    const gx = Math.floor(camX / CELL_SIZE);
+    const gz = Math.floor(camZ / CELL_SIZE);
+    ensureChunkAround(gx, gz);
 
-    if (coordsHud) {
-      const meters = (distPx / 70).toFixed(1);
-      coordsHud.textContent = `EXIT SIGNAL: ${meters}m | YAW: ${Math.round(((camYaw % 360) + 360) % 360)}°`;
+    const cell = cellMap.get(`${gx},${gz}`);
+    if (cell) {
+      document.body.dataset.biome = cell.biome;
+      const bHud = document.getElementById("biome-hud");
+      if (bHud) bHud.textContent = cell.biomeName;
+      stats.biomes.add(cell.biomeName);
+
+      if (cell.depth > stats.maxDepth) stats.maxDepth = cell.depth;
+      const dHud = document.getElementById("depth-hud");
+      if (dHud) {
+        const elev = (BASE_ELEV - cell.depth * 0.6).toFixed(1);
+        dHud.textContent = `DEPTH: ${cell.depth}m (標高 ${elev}m)`;
+      }
+
+      // 深層（depth >= 14）に入ったらエンティティ出現
+      if (!entity.active && cell.depth >= 14) {
+        entity.active = true;
+        entity.x = camX + CELL_SIZE * 2.5;
+        entity.z = camZ - CELL_SIZE * 2.5;
+        entityEl?.classList.remove("hidden");
+      }
     }
 
-    // EXIT 扉に触れたら Pointer Lock を維持したまま次の空間へワープ
-    if (!warping && !modalOpen && distPx < 85) {
-      warpToNextSpace();
-      return;
-    }
-
-    // ゲーム端末に近づいたら自動でモーダルを起動
-    if (!warping && !modalOpen && performance.now() > terminalCooldownUntil) {
-      for (const t of maze.terminals || []) {
-        const tx = (t.c + 0.5) * cs;
-        const tz = (t.r + 0.5) * cs;
-        if (Math.hypot(tx - camX, tz - camZ) < 92) {
-          openTerminal(t);
-          break;
+    // 周囲 3×3 から最寄りのインタラクト可能オブジェクトを検出
+    activeInteract = null;
+    let bestDist = 170;
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const c = cellMap.get(`${gx + dx},${gz + dz}`);
+        if (c && c.interact) {
+          const tx = (c.gx + 0.5) * CELL_SIZE;
+          const tz = (c.gz + 0.5) * CELL_SIZE;
+          const d = Math.hypot(tx - camX, tz - camZ);
+          if (d < bestDist) {
+            bestDist = d;
+            activeInteract = c.interact;
+          }
         }
+      }
+    }
+    if (interactPrompt) {
+      if (activeInteract && !modalOpen && !inOpening) {
+        interactPrompt.textContent = activeInteract.label;
+        interactPrompt.classList.remove("hidden");
+      } else {
+        interactPrompt.classList.add("hidden");
       }
     }
   }
 
-  // 迷宮の壁・柱との当たり判定（壁沿いに滑れるように X / Z を別々に判定）
-  function canStand(x, z) {
-    const cs = maze.cellSize || 340;
-    const margin = 52;
-    const maxW = maze.cols * cs;
-    const maxD = maze.rows * cs;
-    if (x < margin || x > maxW - margin || z < margin || z > maxD - margin) {
-      return false;
+  // 5. エンティティ AI（遅い覗き込み → 見つかったら歩行より少し速い・ダッシュより遅い）
+  function updateEntity(dt) {
+    if (!entity.active || inOpening || modalOpen) return;
+
+    const dx = camX - entity.x;
+    const dz = camZ - entity.z;
+    const dist = Math.hypot(dx, dz);
+
+    // 懐中電灯が ON だと遠くから見つかりやすい（OFF なら隠れやすい）
+    const detectRange = flashlightOn ? 1100 : 520;
+    entity.chasing = dist < detectRange;
+
+    const speed = entity.chasing ? 540 : 185; // 歩行(500)より少し速く、走り(780)より遅い！
+    if (dist > 40) {
+      entity.x += (dx / dist) * speed * dt;
+      entity.z += (dz / dist) * speed * dt;
     }
 
-    const c = Math.floor(x / cs);
-    const r = Math.floor(z / cs);
-    const cell = maze.grid?.[r]?.[c];
-    if (!cell) return false;
+    // 常にプレイヤーのほうを向くビルボード
+    const angle = Math.atan2(dx, dz) * (180 / Math.PI);
+    const curCell = getCurrentCell();
+    const floorY = (curCell ? curCell.wallH : 320) / 2;
+    if (entityEl) {
+      entityEl.style.transform = `translate3d(${entity.x.toFixed(1)}px,${floorY - 145}px,${entity.z.toFixed(1)}px) rotateY(${angle.toFixed(1)}deg)`;
+    }
 
-    const lx = x - c * cs;
-    const lz = z - r * cs;
+    // 画面端の赤 / ピンク点滅（距離が近いほど強い）
+    if (dangerPulse) {
+      const intensity = Math.max(0, Math.min(0.92, 1 - dist / 900));
+      dangerPulse.style.opacity = intensity.toFixed(2);
+    }
 
-    if (cell.N && lz < margin) return false;
-    if (cell.S && lz > cs - margin) return false;
-    if (cell.W && lx < margin) return false;
-    if (cell.E && lx > cs - margin) return false;
+    // 捕獲判定
+    if (dist < 95 && performance.now() > entity.cooldownUntil) {
+      triggerCaught();
+    }
+  }
 
-    // 隣接マスの角（壁の端点）へのめり込み防止
-    const nearW = lx < margin;
-    const nearE = lx > cs - margin;
-    const nearN = lz < margin;
-    const nearS = lz > cs - margin;
-    if (nearN && nearW && (maze.grid?.[r - 1]?.[c]?.W || maze.grid?.[r]?.[c - 1]?.N)) return false;
-    if (nearN && nearE && (maze.grid?.[r - 1]?.[c]?.E || maze.grid?.[r]?.[c + 1]?.N)) return false;
-    if (nearS && nearW && (maze.grid?.[r + 1]?.[c]?.W || maze.grid?.[r]?.[c - 1]?.S)) return false;
-    if (nearS && nearE && (maze.grid?.[r + 1]?.[c]?.E || maze.grid?.[r]?.[c + 1]?.S)) return false;
+  function triggerCaught() {
+    stats.caughtCount++;
+    modalOpen = true;
+    dragging = false;
+    keys.clear();
+    if (document.pointerLockElement) document.exitPointerLock();
 
-    // 柱との当たり判定
-    for (const p of maze.pillars || []) {
-      if (p.r === r && p.c === c) {
-        const px = (p.c + 0.5) * cs;
-        const pz = (p.r + 0.5) * cs;
-        if (Math.hypot(x - px, z - pz) < 62) {
-          return false;
-        }
+    const modal = document.getElementById("caught-modal");
+    const box = document.getElementById("caught-box");
+    const img = document.getElementById("caught-img");
+    const title = document.getElementById("caught-title");
+    const desc = document.getElementById("caught-desc");
+
+    if (dogMode) {
+      box?.classList.add("dog-caught");
+      if (img) img.style.backgroundImage = "var(--dog-tex)";
+      if (title) title.textContent = "🐶 巨大犬に拘束されて顔をペロペロ舐められた！";
+      if (desc) desc.textContent = "2.8m のもふもふ犬に押し倒され、顔をびしょびしょに舐められました（規制モード）。";
+    } else {
+      box?.classList.remove("dog-caught");
+      if (img) img.style.backgroundImage = "radial-gradient(circle, #fef08a 6%, #18181b 45%, #020305 100%)";
+      if (title) title.textContent = "👁 融合体に捕まった……";
+      if (desc) desc.textContent = "縫合跡の隙間から一つの目がこちらを覗き込んでいる。なんとか振り払って逃げ出した。";
+    }
+    modal?.classList.remove("hidden");
+  }
+
+  document.getElementById("btn-respawn")?.addEventListener("click", () => {
+    document.getElementById("caught-modal")?.classList.add("hidden");
+    modalOpen = false;
+    entity.cooldownUntil = performance.now() + 5000;
+    entity.x = camX + CELL_SIZE * 3;
+    entity.z = camZ + CELL_SIZE * 3;
+  });
+
+  // 6. インタラクト実行（アーケード筐体・自販機・図書館の本・調査報告書）
+  function closeAllModals() {
+    modalOpen = false;
+    ["arcade-modal", "book-modal", "can-modal", "report-modal"].forEach((id) => {
+      document.getElementById(id)?.classList.add("hidden");
+    });
+    const iframe = document.getElementById("arcade-iframe");
+    if (iframe) iframe.src = "about:blank";
+  }
+
+  async function triggerInteract() {
+    if (!activeInteract || modalOpen || inOpening) return;
+    modalOpen = true;
+    dragging = false;
+    keys.clear();
+    if (document.pointerLockElement) document.exitPointerLock();
+
+    if (activeInteract.kind === "arcade") {
+      stats.arcadesPlayed++;
+      const t = activeInteract.term;
+      document.getElementById("arcade-title").textContent = `${t.name} — ${t.desc}`;
+      document.getElementById("arcade-ext").href = t.url;
+      document.getElementById("arcade-iframe").src = t.url;
+      document.getElementById("arcade-modal").classList.remove("hidden");
+    } else if (activeInteract.kind === "book") {
+      stats.booksRead++;
+      const cell = getCurrentCell();
+      const depth = cell ? cell.depth : 0;
+      document.getElementById("book-modal").classList.remove("hidden");
+      document.getElementById("book-body").textContent = "ページを開いています...";
+      try {
+        const res = await fetch(`api_book.php?depth=${depth}&t=${Date.now()}`);
+        const data = await res.json();
+        document.getElementById("book-title").textContent = data.title || "無題の書物";
+        document.getElementById("book-meta").textContent = `SOURCE: ${data.source} / DEPTH: ${data.depth}m`;
+        document.getElementById("book-body").textContent = data.body || "";
+      } catch (e) {
+        document.getElementById("book-body").textContent = "インクが滲んで読めない……";
       }
-    }
-    return true;
-  }
-
-  function applyDeltaMove(forwardAxis, strafeAxis, dt) {
-    if (warping || modalOpen) return;
-    if (forwardAxis === 0 && strafeAxis === 0) return;
-
-    const len = Math.hypot(forwardAxis, strafeAxis);
-    const f = forwardAxis / len;
-    const s = strafeAxis / len;
-    const rad = (camYaw * Math.PI) / 180;
-    const dist = 420 * dt; // フレームレート非依存（420px/秒）
-
-    const dx = (Math.sin(rad) * f + Math.cos(rad) * s) * dist;
-    const dz = (-Math.cos(rad) * f + Math.sin(rad) * s) * dist;
-
-    let moved = false;
-    if (canStand(camX + dx, camZ)) {
-      camX += dx;
-      moved = true;
-    }
-    if (canStand(camX, camZ + dz)) {
-      camZ += dz;
-      moved = true;
-    }
-    if (moved) {
-      stepPhase += 13 * dt;
-      applyCamera();
+    } else if (activeInteract.kind === "vending") {
+      document.getElementById("can-modal").classList.remove("hidden");
+      document.getElementById("can-label").textContent = "印刷中...";
+      try {
+        const res = await fetch(`api_glitch.php?t=${Date.now()}`);
+        const data = await res.json();
+        document.getElementById("can-label").textContent = (data.corrupted || "ERR").slice(0, 26);
+      } catch (e) {
+        document.getElementById("can-label").textContent = "ERR://SOLD_OUT";
+      }
+    } else if (activeInteract.kind === "report") {
+      openReportModal();
     }
   }
 
-  function moveStep(dir) {
-    if (dir === "forward") applyDeltaMove(1, 0, 0.04);
-    else if (dir === "backward") applyDeltaMove(-1, 0, 0.04);
-    else if (dir === "left") applyDeltaMove(0, -1, 0.04);
-    else if (dir === "right") applyDeltaMove(0, 1, 0.04);
+  document.getElementById("btn-drink-can")?.addEventListener("click", () => {
+    stats.cansDrunk++;
+    stamina = 100;
+    exhausted = false;
+    reverseLeft += 5; // 時計が 5 秒逆行！
+    closeAllModals();
+  });
+  ["arcade-close", "book-close", "btn-close-can", "report-close"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("click", closeAllModals);
+  });
+
+  // 調査報告書＆前の探索者の痕跡
+  async function openReportModal() {
+    modalOpen = true;
+    dragging = false;
+    keys.clear();
+    if (document.pointerLockElement) document.exitPointerLock();
+
+    const statsEl = document.getElementById("report-stats");
+    if (statsEl) {
+      statsEl.innerHTML = `
+        <div class="stat-box">最大到達 DEPTH: <strong>${stats.maxDepth}m</strong></div>
+        <div class="stat-box">発見した空間数: <strong>${stats.biomes.size} 箇所</strong></div>
+        <div class="stat-box">読んだ本 / 飲んだ缶: <strong>${stats.booksRead} 冊 / ${stats.cansDrunk} 本</strong></div>
+        <div class="stat-box">遊んだ筐体 / 捕獲回数: <strong>${stats.arcadesPlayed} 回 / ${stats.caughtCount} 回</strong></div>`;
+    }
+    document.getElementById("report-modal")?.classList.remove("hidden");
+    await loadTracesList();
   }
 
-  // マウス視点操作
+  async function loadTracesList() {
+    const ul = document.getElementById("traces-list");
+    if (!ul) return;
+    try {
+      const res = await fetch("api_traces.php");
+      const data = await res.json();
+      ul.innerHTML = "";
+      for (const tr of data.traces || []) {
+        const li = document.createElement("li");
+        const icon = tr.mode === "dog" ? "🐶" : "👁";
+        li.textContent = `${icon} [${tr.at}] ${tr.name} (DEPTH ${tr.depth}m): 「${tr.note}」`;
+        ul.appendChild(li);
+      }
+    } catch (e) {
+      ul.innerHTML = "<li>痕跡を読み込めませんでした。</li>";
+    }
+  }
+
+  document.getElementById("btn-open-report")?.addEventListener("click", openReportModal);
+  document.getElementById("trace-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = document.getElementById("trace-name")?.value || "";
+    const note = document.getElementById("trace-note")?.value || "";
+    const gx = Math.floor(camX / CELL_SIZE);
+    const gz = Math.floor(camZ / CELL_SIZE);
+    await fetch("api_traces.php", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, note, depth: stats.maxDepth, gx, gz, mode: dogMode ? "dog" : "normal" }),
+    });
+    document.getElementById("trace-note").value = "";
+    await loadTracesList();
+  });
+
+  // 7. クイックバー切替（規制モード・懐中電灯・環境音・HUD折りたたみ）
+  const btnMode = document.getElementById("btn-mode");
+  btnMode?.addEventListener("click", () => {
+    dogMode = !dogMode;
+    document.body.dataset.mode = dogMode ? "dog" : "normal";
+    btnMode.textContent = dogMode ? "🐶 規制モード (巨大犬)" : "👁 通常モード";
+  });
+
+  const btnLight = document.getElementById("btn-light");
+  function toggleFlashlight() {
+    flashlightOn = !flashlightOn;
+    document.body.classList.toggle("light-off", !flashlightOn);
+    if (btnLight) btnLight.textContent = flashlightOn ? "🔦 懐中電灯: ON (F)" : "🔦 懐中電灯: OFF (F)";
+  }
+  btnLight?.addEventListener("click", toggleFlashlight);
+
+  document.getElementById("btn-toggle-hud")?.addEventListener("click", (e) => {
+    const collapsed = document.getElementById("hud-panel")?.classList.toggle("collapsed");
+    e.target.textContent = collapsed ? "表示" : "隠す";
+  });
+
+  // Web Audio 60Hz 蛍光灯ブーン音（任意 ON/OFF）
+  let audioCtx = null, osc = null, gainNode = null, audioOn = false;
+  const btnAudio = document.getElementById("btn-audio");
+  btnAudio?.addEventListener("click", () => {
+    audioOn = !audioOn;
+    if (audioOn) {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        osc = audioCtx.createOscillator();
+        gainNode = audioCtx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.value = 60;
+        gainNode.gain.value = 0.015;
+        osc.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+        osc.start();
+      } else {
+        audioCtx.resume();
+      }
+      btnAudio.textContent = "🔊 音: ON";
+    } else {
+      audioCtx?.suspend();
+      btnAudio.textContent = "🔇 音: OFF";
+    }
+  });
+
+  // 8. 入力ハンドリング（マウス・キーボード・右クリック VHS ズーム）
   viewport.addEventListener("click", () => {
-    if (modalOpen) return;
+    if (inOpening || modalOpen) return;
     if (!document.pointerLockElement && viewport.requestPointerLock) {
       Promise.resolve(viewport.requestPointerLock()).catch(() => {});
     }
   });
-  viewport.addEventListener("mousedown", () => {
-    if (!modalOpen) dragging = true;
+  viewport.addEventListener("mousedown", (e) => {
+    if (inOpening || modalOpen) return;
+    if (e.button === 2) document.body.classList.add("is-zooming");
+    else dragging = true;
   });
-  window.addEventListener("mouseup", () => { dragging = false; });
+  viewport.addEventListener("contextmenu", (e) => e.preventDefault());
+  window.addEventListener("mouseup", (e) => {
+    if (e.button === 2) document.body.classList.remove("is-zooming");
+    dragging = false;
+  });
   window.addEventListener("blur", () => {
     keys.clear();
     dragging = false;
+    document.body.classList.remove("is-zooming");
   });
   window.addEventListener("mousemove", (e) => {
-    if (warping || modalOpen) return;
+    if (inOpening || modalOpen) return;
     if (document.pointerLockElement === viewport || dragging) {
-      const sensitivity = 0.22;
-      camYaw += e.movementX * sensitivity;
-      camPitch = Math.max(-35, Math.min(35, camPitch - e.movementY * sensitivity));
+      camYaw += e.movementX * 0.22;
+      camPitch = Math.max(-36, Math.min(36, camPitch - e.movementY * 0.22));
       applyCamera();
     }
   });
 
-  // WASD / 矢印キー
   window.addEventListener("keydown", (e) => {
-    if (modalOpen) return;
     const k = e.key.toLowerCase();
-    if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
-      keys.add(k);
-    }
+    if (k === "escape" && modalOpen) { closeAllModals(); return; }
+    if (inOpening || modalOpen) return;
+    if (k === "f") { toggleFlashlight(); return; }
+    if (k === "e") { triggerInteract(); return; }
+    keys.add(k);
   });
-  window.addEventListener("keyup", (e) => {
-    keys.delete(e.key.toLowerCase());
-  });
+  window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 
-  let lastFrameTime = performance.now();
+  // 9. メインループ（歩行・Shift ダッシュ・スタミナ・エンティティ AI）
+  const staminaFill = document.getElementById("stamina-fill");
+  let lastFrame = performance.now();
+
   function loop(now) {
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
-    lastFrameTime = now;
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastFrame) / 1000));
+    lastFrame = now;
 
-    if (!warping && !modalOpen && keys.size > 0) {
-      let f = 0;
-      let s = 0;
+    if (!inOpening && !modalOpen) {
+      let f = 0, s = 0;
       if (keys.has("w") || keys.has("arrowup")) f += 1;
       if (keys.has("s") || keys.has("arrowdown")) f -= 1;
       if (keys.has("a") || keys.has("arrowleft")) s -= 1;
       if (keys.has("d") || keys.has("arrowright")) s += 1;
-      applyDeltaMove(f, s, dt);
+
+      const moving = f !== 0 || s !== 0;
+      const wantSprint = keys.has("shift") && moving && !exhausted;
+
+      if (wantSprint) {
+        stamina = Math.max(0, stamina - 34 * dt);
+        if (stamina <= 1) exhausted = true;
+      } else {
+        stamina = Math.min(100, stamina + 20 * dt);
+        if (stamina >= 25) exhausted = false;
+      }
+      if (staminaFill) staminaFill.style.width = stamina.toFixed(0) + "%";
+
+      if (moving) {
+        const len = Math.hypot(f, s);
+        const rad = (camYaw * Math.PI) / 180;
+        const curCell = getCurrentCell();
+        const waterMul = curCell?.water ? 0.68 : 1.0; // プール水中は速度低下
+        const baseSpeed = wantSprint ? 780 : 500;
+        const dist = baseSpeed * waterMul * dt;
+
+        const dx = (Math.sin(rad) * (f / len) + Math.cos(rad) * (s / len)) * dist;
+        const dz = (-Math.cos(rad) * (f / len) + Math.sin(rad) * (s / len)) * dist;
+
+        let moved = false;
+        if (canStand(camX + dx, camZ)) { camX += dx; moved = true; }
+        if (canStand(camX, camZ + dz)) { camZ += dz; moved = true; }
+        if (moved) {
+          stepPhase += (wantSprint ? 18 : 13) * dt;
+          applyCamera();
+        }
+      }
+
+      updateEntity(dt);
     }
+
     requestAnimationFrame(loop);
   }
 
-  // 画面ボタン
-  document.querySelectorAll("[data-move]").forEach((el) => {
-    let timer = null;
-    const dir = el.dataset.move;
-    const stop = () => {
-      if (timer) { clearInterval(timer); timer = null; }
-    };
-    const start = () => {
-      stop();
-      moveStep(dir);
-      timer = setInterval(() => moveStep(dir), 40);
-    };
-    el.addEventListener("mousedown", start);
-    el.addEventListener("touchstart", (e) => { e.preventDefault(); start(); });
-    el.addEventListener("touchcancel", stop);
-    window.addEventListener("mouseup", stop);
-    window.addEventListener("touchend", stop);
-    window.addEventListener("blur", stop);
-  });
-
-  if (form) {
-    form.addEventListener("submit", (e) => {
-      e.preventDefault();
-      warpToNextSpace();
-    });
-  }
-  if (toggleBtn && hudPanel) {
-    toggleBtn.addEventListener("click", () => {
-      const collapsed = hudPanel.classList.toggle("collapsed");
-      toggleBtn.textContent = collapsed ? "表示" : "隠す";
-    });
-  }
-
-  resetToStart();
-  requestAnimationFrame(loop);
-
-  // たまに逆行する時計（リミナルスペースの時間感覚の崩壊演出）
+  // 10. たまに逆行する時計
   const clockEl = document.getElementById("vhs-clock");
   let clockMs = Date.now();
   let reverseLeft = 0;
-  function pad2(n) {
-    return String(n).padStart(2, "0");
-  }
+  const pad2 = (n) => String(n).padStart(2, "0");
+
   setInterval(() => {
     if (!clockEl) return;
     if (reverseLeft > 0) {
@@ -346,38 +696,33 @@
     } else {
       clockMs += 1000;
       clockEl.classList.remove("reversing");
-      // 約 12% の確率で 2〜5 秒だけ時間が逆行する
-      if (Math.random() < 0.12) {
-        reverseLeft = 2 + Math.floor(Math.random() * 4);
-      }
+      if (Math.random() < 0.12) reverseLeft = 2 + Math.floor(Math.random() * 4);
     }
     const d = new Date(clockMs);
-    // たまに年代が一瞬だけ 1998/1999 年に飛ぶ
     const year = Math.random() < 0.05 ? 1998 + Math.floor(Math.random() * 2) : d.getFullYear();
-    const prefix = reverseLeft > 0 ? "◀ " : "";
-    clockEl.textContent = `${prefix}${year}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+    clockEl.textContent = `${reverseLeft > 0 ? "◀ " : ""}${year}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
   }, 1000);
 
-  // 時々（8〜16秒ごとに）文字化けテキスト API を呼んで画面に一瞬表示
+  // 11. 時々現れる文字化けテキスト API
   const glitchToast = document.getElementById("glitch-toast");
-  function scheduleGlitchMessage() {
-    const delay = 8000 + Math.random() * 8000;
+  function scheduleGlitch() {
     setTimeout(async () => {
-      if (!warping && glitchToast) {
+      if (!inOpening && !modalOpen && glitchToast) {
         try {
-          const res = await fetch("api_glitch.php?t=" + Date.now());
+          const res = await fetch(`api_glitch.php?t=${Date.now()}`);
           const data = await res.json();
-          if (data && data.ok && data.corrupted) {
+          if (data?.ok && data.corrupted) {
             glitchToast.textContent = data.corrupted;
             glitchToast.classList.add("show");
             setTimeout(() => glitchToast.classList.remove("show"), 3600);
           }
-        } catch (e) {
-          // 無視して次回へ
-        }
+        } catch (e) {}
       }
-      scheduleGlitchMessage();
-    }, delay);
+      scheduleGlitch();
+    }, 9000 + Math.random() * 9000);
   }
-  scheduleGlitchMessage();
+  scheduleGlitch();
+
+  applyCamera();
+  requestAnimationFrame(loop);
 })();
