@@ -38,6 +38,14 @@ if ($dogUrl !== '')   $inlineVars .= "--dog-tex: url('" . h($dogUrl) . "');";
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LIMINAL ARCHIVE // 3D Backrooms × Web API</title>
 <link rel="stylesheet" href="style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/build/three.module.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
 </head>
 <body data-biome="lobby" data-sky="<?= h((string)$ctx['weather']['sky']) ?>" data-mode="normal" class="in-opening" style="<?= $inlineVars ?>">
 
@@ -74,25 +82,8 @@ if ($dogUrl !== '')   $inlineVars .= "--dog-tex: url('" . h($dogUrl) . "');";
     <div class="sky-moon" id="sky-moon"><?= h((string)$ctx['moon']['icon']) ?></div>
   </div>
 
-  <!-- CSS 3D 無限チャンク・ビューポート -->
-  <div class="viewport" id="viewport">
-    <div class="world" id="world">
-      <!-- 9×9 視界カリングセルがここに展開される -->
-      <div id="chunk-root"></div>
-      <!-- 徘徊する 2.5〜3m エンティティ（融合体 / 規制モード巨大犬） -->
-      <div class="plane entity-actor hidden" id="entity-actor">
-        <div class="entity-horror">
-          <div class="ent-head"><span class="ent-eye"></span></div>
-          <div class="ent-torso"><span class="ent-stitch"></span></div>
-          <div class="ent-pipe"></div>
-        </div>
-        <div class="entity-dog">
-          <div class="dog-photo"></div>
-          <span class="dog-tag">デカくてかわいい犬 (2.8m)</span>
-        </div>
-      </div>
-    </div>
-  </div>
+  <!-- Three.js ビューポート（迷路・自販機 GLB・エンティティを WebGL で描画） -->
+  <div class="viewport" id="viewport"></div>
 
   <!-- 懐中電灯・接近パルス・VHS オーバーレイ -->
   <div class="flashlight-overlay" id="flashlight-overlay" aria-hidden="true"></div>
@@ -234,6 +225,6 @@ if ($dogUrl !== '')   $inlineVars .= "--dog-tex: url('" . h($dogUrl) . "');";
   </div>
 
   <script id="boot-data" type="application/json"><?= $bootJson ?></script>
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

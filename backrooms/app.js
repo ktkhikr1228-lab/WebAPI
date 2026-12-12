@@ -6,12 +6,12 @@
  * - 2.5〜3m 融合体 AI ＆ 規制モード（巨大犬）＋ 画面端赤/ピンク点滅
  * - 逆行する時計・文字化け API・自販機・図書館の本・アーケード筐体・調査報告書・Web Audio 環境音
  */
+import { createWorld } from "./three_world.js";
+
 (function () {
   const boot = JSON.parse(document.getElementById("boot-data")?.textContent || "{}");
   const root = document.documentElement;
   const viewport = document.getElementById("viewport");
-  const chunkRoot = document.getElementById("chunk-root");
-  const entityEl = document.getElementById("entity-actor");
   const dangerPulse = document.getElementById("danger-pulse");
   const interactPrompt = document.getElementById("interact-prompt");
 
@@ -22,7 +22,7 @@
 
   // セルキャッシュ（key = "gx,gz"）
   const cellMap = new Map();
-  const mountedDom = new Map();
+  const mountedCells = new Set();
   let lastChunkKey = "";
   let fetchingChunk = false;
 
@@ -92,115 +92,8 @@
 
   document.getElementById("btn-skip-op")?.addEventListener("click", finishOpening);
 
-  // 2. セル DOM 生成（全バイオーム床 Y=+160px 統一・壁位置に合わせた正しいオブジェクト配置）
-  function buildCellElement(c) {
-    const cs = CELL_SIZE;
-    const wh = c.wallH || 320;
-    const floorY = 160;          // 全バイオーム共通の床高さ
-    const ceilY = floorY - wh;   // 天井はバイオームの高さぶん上へ伸びる
-    const wallCenterY = floorY - wh / 2;
-    const cx = (c.gx + 0.5) * cs;
-    const cz = (c.gz + 0.5) * cs;
-
-    const wrap = document.createElement("div");
-    wrap.className = `plane cell-group cell-${c.biome}`;
-
-    let html = "";
-    // 床
-    html += `<div class="plane c-floor" style="transform:translate3d(${cx}px,${floorY}px,${cz}px) rotateX(90deg);"></div>`;
-
-    // 天井（屋外バイオームは天井なし！）
-    if (!c.outdoor) {
-      const lightHtml = ((c.gx + c.gz) % 2 === 0)
-        ? `<div class="c-light${c.lightBad ? " bad" : ""}"></div>`
-        : "";
-      html += `<div class="plane c-ceil" style="transform:translate3d(${cx}px,${ceilY}px,${cz}px) rotateX(-90deg);">${lightHtml}</div>`;
-    }
-
-    // プール実水面（足首〜膝の高さ）
-    if (c.water) {
-      html += `<div class="plane c-water" style="transform:translate3d(${cx}px,${floorY - 52}px,${cz}px) rotateX(90deg);"></div>`;
-    }
-
-    // 厚みのある壁（4方向）
-    const wStyleBase = `height:${wh}px;margin-top:${-wh / 2}px;`;
-    if (c.walls.N) {
-      html += `<div class="plane c-wall" style="${wStyleBase}transform:translate3d(${cx}px,${wallCenterY}px,${c.gz * cs}px);"></div>`;
-    }
-    if (c.walls.S) {
-      html += `<div class="plane c-wall" style="${wStyleBase}transform:translate3d(${cx}px,${wallCenterY}px,${(c.gz + 1) * cs}px);"></div>`;
-    }
-    if (c.walls.W) {
-      html += `<div class="plane c-wall" style="${wStyleBase}transform:translate3d(${c.gx * cs}px,${wallCenterY}px,${cz}px) rotateY(90deg);"></div>`;
-    }
-    if (c.walls.E) {
-      html += `<div class="plane c-wall" style="${wStyleBase}transform:translate3d(${(c.gx + 1) * cs}px,${wallCenterY}px,${cz}px) rotateY(90deg);"></div>`;
-    }
-
-    // 部屋⇔廊下の境目の垂れ壁・丸いアーチ
-    if (c.isDoorway && !c.outdoor) {
-      const rot = (c.walls.W && c.walls.E) ? "" : " rotateY(90deg)";
-      html += `<div class="plane c-header" style="transform:translate3d(${cx}px,${ceilY + 45}px,${cz}px)${rot};"></div>`;
-    }
-
-    // 壁掛けオブジェクトの配置先ヘルパー（実際に存在する壁だけに貼る！）
-    function wallMount(yOffset) {
-      if (c.walls.N) return `translate3d(${cx}px,${yOffset}px,${c.gz * cs + 14}px)`;
-      if (c.walls.S) return `translate3d(${cx}px,${yOffset}px,${(c.gz + 1) * cs - 14}px) rotateY(180deg)`;
-      if (c.walls.W) return `translate3d(${c.gx * cs + 14}px,${yOffset}px,${cz}px) rotateY(90deg)`;
-      if (c.walls.E) return `translate3d(${(c.gx + 1) * cs - 14}px,${yOffset}px,${cz}px) rotateY(-90deg)`;
-      return null;
-    }
-
-    // エリア固有オブジェクト
-    for (const p of c.props || []) {
-      if (p === "pillar") {
-        html += `<div class="plane prop-pillar-f" style="height:${wh}px;margin-top:${-wh / 2}px;transform:translate3d(${cx}px,${wallCenterY}px,${cz - 34}px);"></div>`;
-        html += `<div class="plane prop-pillar-f" style="height:${wh}px;margin-top:${-wh / 2}px;transform:translate3d(${cx}px,${wallCenterY}px,${cz + 34}px);"></div>`;
-        html += `<div class="plane prop-pillar-f" style="height:${wh}px;margin-top:${-wh / 2}px;transform:translate3d(${cx - 34}px,${wallCenterY}px,${cz}px) rotateY(90deg);"></div>`;
-        html += `<div class="plane prop-pillar-f" style="height:${wh}px;margin-top:${-wh / 2}px;transform:translate3d(${cx + 34}px,${wallCenterY}px,${cz}px) rotateY(90deg);"></div>`;
-      } else if (p === "window_ruin") {
-        const m = wallMount(floorY - 175);
-        if (m) html += `<div class="plane prop-window" style="transform:${m};"><div class="win-ruin"></div><div class="win-monster"></div></div>`;
-      } else if (p === "painting") {
-        const m = wallMount(floorY - 175);
-        if (m) html += `<div class="plane prop-painting" style="transform:${m} rotateZ(-3deg);"></div>`;
-      } else if (p === "vending") {
-        html += `<div class="plane prop-vending" style="transform:translate3d(${cx}px,${floorY - 98}px,${cz}px);"><span>売切 / SOLD OUT</span><div class="vend-slot"></div></div>`;
-      } else if (p === "arcade") {
-        html += `<div class="plane prop-arcade" style="transform:translate3d(${cx}px,${floorY - 98}px,${cz}px);"><div class="arc-screen">PLAY [E]</div><small>ARCADE</small></div>`;
-      } else if (p === "house_porch") {
-        const m = wallMount(floorY - 110);
-        if (m) html += `<div class="plane prop-porch" style="transform:${m};"><span class="porch-lamp"></span></div>`;
-      } else if (p === "bookshelf" || p === "reading_desk") {
-        const m = wallMount(floorY - 120);
-        if (m) html += `<div class="plane prop-bookshelf" style="transform:${m};"></div>`;
-      } else if (p === "shutter") {
-        const m = wallMount(floorY - 110);
-        if (m) html += `<div class="plane prop-shutter" style="transform:${m};">CLOSED</div>`;
-      } else if (p === "pool_float") {
-        html += `<div class="plane prop-float" style="transform:translate3d(${cx}px,${floorY - 58}px,${cz}px) rotateX(90deg);"></div>`;
-      } else if (p === "pool_ladder") {
-        const m = wallMount(floorY - 75);
-        if (m) html += `<div class="plane prop-ladder" style="transform:${m};"></div>`;
-      } else if (p === "streetlamp") {
-        html += `<div class="plane prop-lamp" style="transform:translate3d(${cx}px,${floorY - 130}px,${cz}px);"></div>`;
-      } else if (p === "cone") {
-        html += `<div class="plane prop-cone" style="transform:translate3d(${cx}px,${floorY - 26}px,${cz}px) rotateZ(18deg);"></div>`;
-      } else if (p === "full_sign") {
-        html += `<div class="plane prop-full" style="transform:translate3d(${cx}px,${floorY - 120}px,${cz}px);">満車 FULL</div>`;
-      } else if (p === "white_doorframe") {
-        html += `<div class="plane prop-doorframe" style="transform:translate3d(${cx}px,${floorY - 115}px,${cz}px);"></div>`;
-      } else if (p === "floating_window") {
-        html += `<div class="plane prop-window" style="transform:translate3d(${cx}px,${floorY - 200}px,${cz}px);"><div class="win-ruin"></div></div>`;
-      } else if (p === "escape_gate") {
-        html += `<div class="plane prop-escape" style="transform:translate3d(${cx}px,${floorY - 115}px,${cz}px);">EXIT<br>調査報告書 [E]</div>`;
-      }
-    }
-
-    wrap.innerHTML = html;
-    return wrap;
-  }
+  // 2. セル描画は Three.js レイヤー（three_world.js）に移行。ここではセルデータの登録とカリングのみ行う
+  const world = createWorld({ container: viewport, cellSize: CELL_SIZE });
 
   function registerCells(cells) {
     for (const c of cells || []) {
@@ -217,18 +110,17 @@
         const key = `${cx + dx},${cz + dz}`;
         if (cellMap.has(key)) {
           needed.add(key);
-          if (!mountedDom.has(key)) {
-            const el = buildCellElement(cellMap.get(key));
-            chunkRoot.appendChild(el);
-            mountedDom.set(key, el);
+          if (!mountedCells.has(key)) {
+            world.mountCell(cellMap.get(key));
+            mountedCells.add(key);
           }
         }
       }
     }
-    for (const [key, el] of mountedDom.entries()) {
+    for (const key of mountedCells) {
       if (!needed.has(key)) {
-        el.remove();
-        mountedDom.delete(key);
+        world.unmountCell(key);
+        mountedCells.delete(key);
       }
     }
   }
@@ -282,6 +174,7 @@
     const gz = Math.floor(z / CELL_SIZE);
     const cell = cellMap.get(`${gx},${gz}`);
     if (!cell) return false;
+    if (world.blocked(x, z)) return false; // 自販機・柱などの立体プロップ
 
     const margin = 52;
     const lx = x - gx * CELL_SIZE;
@@ -311,6 +204,7 @@
     root.style.setProperty("--cam-yaw", camYaw.toFixed(1) + "deg");
     root.style.setProperty("--cam-pitch", camPitch.toFixed(1) + "deg");
     root.style.setProperty("--cam-bob", (Math.sin(stepPhase) * 6).toFixed(1) + "px");
+    world.setCamera(camX, camZ, camYaw, camPitch, Math.sin(stepPhase) * 6);
 
     const gx = Math.floor(camX / CELL_SIZE);
     const gz = Math.floor(camZ / CELL_SIZE);
@@ -319,6 +213,7 @@
     const cell = cellMap.get(`${gx},${gz}`);
     if (cell) {
       document.body.dataset.biome = cell.biome;
+      world.setBiome(cell);
       const bHud = document.getElementById("biome-hud");
       if (bHud) bHud.textContent = cell.biomeName;
       stats.biomes.add(cell.biomeName);
@@ -335,7 +230,6 @@
         entity.active = true;
         entity.x = camX + CELL_SIZE * 2.5;
         entity.z = camZ - CELL_SIZE * 2.5;
-        entityEl?.classList.remove("hidden");
       }
     }
 
@@ -384,12 +278,8 @@
       entity.z += (dz / dist) * speed * dt;
     }
 
-    // 常にプレイヤーのほうを向くビルボード
-    const angle = Math.atan2(dx, dz) * (180 / Math.PI);
-    const floorY = 160;
-    if (entityEl) {
-      entityEl.style.transform = `translate3d(${entity.x.toFixed(1)}px,${floorY - 145}px,${entity.z.toFixed(1)}px) rotateY(${angle.toFixed(1)}deg)`;
-    }
+    // 常にプレイヤーのほうを向く（Three.js 側で回転）
+    world.setEntity(true, entity.x, entity.z);
 
     // 画面端の赤 / ピンク点滅（距離が近いほど強い）
     if (dangerPulse) {
@@ -562,12 +452,14 @@
     dogMode = !dogMode;
     document.body.dataset.mode = dogMode ? "dog" : "normal";
     btnMode.textContent = dogMode ? "🐶 規制モード (巨大犬)" : "👁 通常モード";
+    world.setDogMode(dogMode);
   });
 
   const btnLight = document.getElementById("btn-light");
   function toggleFlashlight() {
     flashlightOn = !flashlightOn;
     document.body.classList.toggle("light-off", !flashlightOn);
+    world.setFlashlight(flashlightOn);
     if (btnLight) btnLight.textContent = flashlightOn ? "🔦 懐中電灯: ON (F)" : "🔦 懐中電灯: OFF (F)";
   }
   btnLight?.addEventListener("click", toggleFlashlight);
@@ -694,6 +586,7 @@
       updateEntity(dt);
     }
 
+    world.render(now);
     requestAnimationFrame(loop);
   }
 
